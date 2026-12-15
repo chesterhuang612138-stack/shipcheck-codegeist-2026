@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShipCheck — Release Readiness for Jira</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>✅ ShipCheck <span class="sub">— Release Readiness for Jira</span></h1>
+    <p class="tag">Can we ship this release? One score, every point explained. Built on Atlassian Forge for Codegeist 2026.</p>
+  </div>
+  <label class="picker">Release
+    <select id="scenario"></select>
+  </label>
+</header>
+
+<main>
+  <section class="score-card" id="scoreCard">
+    <div class="ring-wrap">
+      <svg viewBox="0 0 120 120" class="ring" aria-hidden="true">
+        <circle cx="60" cy="60" r="52" class="ring-bg"/>
+        <circle cx="60" cy="60" r="52" class="ring-fg" id="ringFg"/>
+      </svg>
+      <div class="ring-text"><span id="scoreNum">–</span><small>/ 100</small></div>
+    </div>
+    <div class="score-meta">
+      <p class="verdict" id="verdict">Loading…</p>
+      <p class="counts" id="counts"></p>
+      <p class="hint" id="generatedAt"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>🎯 What to do before shipping</h2>
+    <ol id="actions" class="actions"></ol>
+    <p id="noActions" class="muted" hidden>Nothing blocking — this release is clear to ship. 🎉</p>
+  </section>
+
+  <section>
+    <h2>📊 Where the points went</h2>
+    <div id="breakdown" class="breakdown"></div>
+  </section>
+
+  <section>
+    <h2>🗂️ Issues</h2>
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">All</button>
+      <button data-f="open">Open</button>
+      <button data-f="blocked">Blocked</button>
+      <button data-f="done">Done</button>
+    </div>
+    <table>
+      <thead><tr><th>Key</th><th>Summary</th><th>Status</th><th>Priority</th><th>Assignee</th><th>PR</th><th>Docs</th></tr></thead>
+      <tbody id="issues"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>🕸️ Teamwork Graph view</h2>
+    <p class="muted">Same release as graph nodes — goal, work, people, decisions — the way ShipCheck feeds the Atlassian Teamwork Graph.</p>
+    <p id="graphCounts" class="counts"></p>
+    <ul id="graphEdges" class="edges"></ul>
+  </section>
+
+  <section>
+    <h2>🤖 MCP tools</h2>
+    <p class="muted">The same engine is exposed as MCP tools so Rovo agents and other AI tools can ask it directly — <code>GET /mcp/tools</code>.</p>
+    <pre id="mcpTools">Loading…</pre>
+  </section>
+</main>
+
+<footer>
+  <p>ShipCheck · Codegeist 2026 · Apps for Software Teams · Demo data is fictional Jira-like sample data — connect a real Jira site via the Forge app to score live releases.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

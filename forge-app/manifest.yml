@@ -1,0 +1,163 @@
+# ShipCheck — Forge app manifest (Codegeist 2026)
+# ---------------------------------------------------------------------------
+# Deploy notes (see README.md § "Deploy to Forge"):
+#   1. `forge register` fills in app.id below (placeholder until then).
+#   2. `npm install` inside forge-app/, then `forge lint` and `forge deploy`.
+#   3. `forge install` on a free Atlassian Cloud developer site.
+#   4. For judges: deploy to production, then in the developer console open
+#      Distribution -> Edit -> Sharing (NOT "Sharing within organization"),
+#      fill in app details (privacy/support URLs are in the repo root),
+#      select Jira under "Installation link", and copy the link.
+# Wiring follows the current Forge docs: rovo:agent + action modules and
+# the rovo:mcp module (the same three actions exposed as MCP tools).
+# ---------------------------------------------------------------------------
+
+modules:
+  jira:issuePanel:
+    - key: shipcheck-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: ShipCheck — can we ship?
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:projectPage:
+    - key: shipcheck-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: ShipCheck Release Readiness
+  rovo:agent:
+    - key: shipcheck-agent
+      name: ShipCheck Release Agent
+      description: Ask whether a release can ship, what is blocking it, and what to do first — answered from live Jira context.
+      prompt: |
+        You are ShipCheck, a release-readiness assistant for software teams.
+        When asked "can we ship?", call the get-release-readiness action and
+        answer with the score (0-100), the grade and verdict, then the top
+        blockers and the top 3 actions in priority order, each with the
+        affected issue keys. Use list-release-blockers when asked what is
+        blocking, and get-teamwork-graph when asked who owns what or how the
+        work connects. Never invent issues, scores, or dates that are not in
+        the action results. If the result is flagged as demo data, say so.
+        If the release has blocked or overdue work, say so plainly and do
+        not recommend shipping.
+      conversationStarters:
+        - Can we ship this release?
+        - What is blocking this release?
+        - What should we do first before shipping?
+      actions:
+        - get-release-readiness
+        - list-release-blockers
+        - get-teamwork-graph
+  rovo:mcp:
+    - key: shipcheck-mcp
+      name: ShipCheck MCP
+      tools:
+        - get-release-readiness
+        - list-release-blockers
+        - get-teamwork-graph
+  action:
+    - key: get-release-readiness
+      name: Get release readiness
+      function: getReleaseReadinessAction
+      actionVerb: GET
+      description: >
+        Scores a Jira release from 0 to 100 with a fully explained breakdown
+        (blocked, overdue, review backlog, high-priority open, unassigned,
+        stale, open PRs, missing docs, unestimated work), a grade and
+        verdict, and an impact-sorted action list with issue keys. Use this
+        to answer "can we ship?".
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: Project key to score, for example SHIP. Omit to score flagged demo data.
+        version:
+          title: Fix version name
+          type: string
+          required: false
+          description: Optional release/fix-version name to scope the score to one release.
+        jql:
+          title: JQL query
+          type: string
+          required: false
+          description: Optional raw JQL; overrides projectKey/version when provided.
+    - key: list-release-blockers
+      name: List release blockers
+      function: listReleaseBlockersAction
+      actionVerb: GET
+      description: >
+        Lists the blocked issues, overdue work, and highest-impact actions
+        standing between a Jira release and shipping, with issue keys.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: Project key to inspect, for example SHIP. Omit to inspect flagged demo data.
+        version:
+          title: Fix version name
+          type: string
+          required: false
+          description: Optional release/fix-version name to scope to one release.
+        jql:
+          title: JQL query
+          type: string
+          required: false
+          description: Optional raw JQL; overrides projectKey/version when provided.
+    - key: get-teamwork-graph
+      name: Get teamwork graph
+      function: getTeamworkGraphAction
+      actionVerb: GET
+      description: >
+        Returns the release as Teamwork Graph nodes (goal, work, people,
+        decision) and edges (PART_OF, OWNS, BLOCKED_BY, DEPENDS_ON), so an
+        agent can answer who owns what and what blocks what.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: Project key to map, for example SHIP. Omit to map flagged demo data.
+        version:
+          title: Fix version name
+          type: string
+          required: false
+          description: Optional release/fix-version name to scope to one release.
+        jql:
+          title: JQL query
+          type: string
+          required: false
+          description: Optional raw JQL; overrides projectKey/version when provided.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: getReleaseReadinessAction
+      handler: index.getReleaseReadinessAction
+    - key: listReleaseBlockersAction
+      handler: index.listReleaseBlockersAction
+    - key: getTeamworkGraphAction
+      handler: index.getTeamworkGraphAction
+
+resources:
+  - key: main
+    path: src/frontend.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+  content:
+    styles:
+      - unsafe-inline
+  external:
+    fetch:
+      backend: []
+
+app:
+  runtime:
+    name: nodejs20.x
+  id: ari:cloud:ecosystem::app/REPLACE-ME-RUN-forge-register

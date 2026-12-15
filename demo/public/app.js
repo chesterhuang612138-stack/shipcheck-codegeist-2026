@@ -1,0 +1,88 @@
+const $ = (s) => document.querySelector(s);
+let current = { report: null, issues: [], filter: "all" };
+let scenarioId = new URLSearchParams(location.search).get("scenario") || "checkout-v24";
+
+const COLOR = { green: "#1f8452", amber: "#b7791f", red: "#c92a2a" };
+
+async function loadScenarios() {
+  const list = await (await fetch("/api/scenarios")).json();
+  const sel = $("#scenario");
+  sel.innerHTML = list.map((s) => `<option value="${s.id}">${s.name} (${s.issues} issues)</option>`).join("");
+  sel.value = scenarioId;
+  sel.addEventListener("change", () => { scenarioId = sel.value; load(); });
+}
+
+function renderScore(r) {
+  $("#scoreNum").textContent = r.score;
+  $("#verdict").textContent = `${r.grade} — ${r.verdict}`;
+  $("#verdict").style.color = COLOR[r.color];
+  const circ = 2 * Math.PI * 52;
+  const fg = $("#ringFg");
+  fg.style.strokeDasharray = `${circ}`;
+  fg.style.strokeDashoffset = `${circ * (1 - r.score / 100)}`;
+  fg.style.stroke = COLOR[r.color];
+  $("#counts").textContent =
+    `${r.counts.done} of ${r.counts.total} done (${r.donePct}%) · ${r.counts.open} open · ${r.counts.blocked} blocked`;
+  $("#generatedAt").textContent = `Scored ${new Date(r.generatedAt).toLocaleString()}`;
+}
+
+function renderActions(r) {
+  const ol = $("#actions");
+  ol.innerHTML = r.actions.map((a) =>
+    `<li><strong>−${a.penalty} pts · ${a.label}</strong> — ${a.action}<br><span class="muted">${a.keys.join(", ")}</span></li>`).join("");
+  $("#noActions").hidden = r.actions.length > 0;
+}
+
+function renderBreakdown(r) {
+  $("#breakdown").innerHTML = r.breakdown.map((b) => `
+    <div class="row">
+      <div class="row-head"><span>${b.label}</span><span>${b.penalty ? `−${b.penalty}` : "0"} · ${b.count} issue${b.count === 1 ? "" : "s"}</span></div>
+      <div class="bar"><div class="fill" style="width:${Math.min(100, (b.penalty / 24) * 100)}%"></div></div>
+      <p class="muted">${b.detail}</p>
+      ${b.issues.length ? `<p class="muted">${b.issues.map((i) => `${i.key} (${i.reason})`).join(" · ")}</p>` : ""}
+    </div>`).join("");
+}
+
+function renderIssues() {
+  const rows = current.issues.filter((i) => {
+    if (current.filter === "open") return !["Done", "Closed", "Resolved"].includes(i.status);
+    if (current.filter === "done") return ["Done", "Closed", "Resolved"].includes(i.status);
+    if (current.filter === "blocked") return i.status === "Blocked" || (i.labels ?? []).includes("blocked");
+    return true;
+  });
+  $("#issues").innerHTML = rows.map((i) => `<tr>
+    <td><strong>${i.key}</strong></td><td>${i.summary}</td><td>${i.status}</td><td>${i.priority}</td>
+    <td>${i.assignee ?? "<span class='muted'>unassigned</span>"}</td><td>${i.prStatus}</td><td>${i.hasDocs ? "✓" : "—"}</td>
+  </tr>`).join("") || `<tr><td colspan="7" class="muted">No issues in this view.</td></tr>`;
+}
+
+async function load() {
+  const [report, graph, mcp, release] = await Promise.all([
+    (await fetch(`/api/readiness?scenario=${scenarioId}`)).json(),
+    (await fetch(`/api/graph?scenario=${scenarioId}`)).json(),
+    (await fetch("/mcp/tools")).json(),
+    (await fetch(`/api/release?scenario=${scenarioId}`)).json(),
+  ]);
+  current.report = report;
+  current.issues = release.issues;
+  renderScore(report);
+  renderActions(report);
+  renderBreakdown(report);
+  renderIssues();
+  $("#graphCounts").textContent = Object.entries(graph.counts).map(([k, v]) => `${v} ${k}`).join(" · ") +
+    ` · ${graph.edges.length} edges`;
+  $("#graphEdges").innerHTML = graph.edges.slice(0, 14).map((e) =>
+    `<li><code>${e.from}</code> —${e.type}→ <code>${e.to}</code></li>`).join("") +
+    (graph.edges.length > 14 ? `<li class="muted">…and ${graph.edges.length - 14} more</li>` : "");
+  $("#mcpTools").textContent = JSON.stringify(mcp.tools.map((t) => t.name), null, 2);
+}
+
+document.querySelectorAll("#filters button").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#filters button").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    current.filter = b.dataset.f;
+    renderIssues();
+  }));
+
+loadScenarios().then(load);
