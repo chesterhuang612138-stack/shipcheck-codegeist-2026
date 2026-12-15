@@ -1,1 +1,19 @@
-{"dependencies":{"@forge/api":"^5.5.0","@forge/bridge":"^4.5.0","@forge/react":"^11.3.0","@forge/resolver":"^1.6.0","react":"^18.3.1"},"description":"ShipCheck — Release Readiness for Jira. Forge app for Codegeist 2026 (Apps for Software Teams).","license":"MIT","name":"shipcheck-forge-app","private":true,"scripts":{"deploy":"forge deploy","install":"forge install","lint":"forge lint"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "description": "ShipCheck \u2014 Release Readiness for Jira. Forge app for Codegeist 2026 (Apps for Software Teams).",
+  "license": "MIT",
+  "name": "shipcheck-forge-app",
+  "private": true,
+  "scripts": {
+    "deploy": "forge deploy",
+    "install": "forge install",
+    "lint": "forge lint"
+  },
+  "version": "1.0.0"
+}

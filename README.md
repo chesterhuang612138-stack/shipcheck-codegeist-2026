@@ -76,7 +76,7 @@ judges install from the installation link in the Devpost submission.
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
 | Demo video (< 5 min, public YouTube) | `demo-video.mp4` (< 3 min) uploaded to YouTube for the submission |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (40 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (41 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
@@ -106,7 +106,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 40 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 41 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -173,7 +173,7 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 40 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 41 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
 - ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
@@ -213,7 +213,7 @@ video are the numbers the installed app computes.
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (40 tests)
+├── test/                 # node:test suite (41 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
 │   └── src/              # index.js, frontend.jsx, sample.js + mirrored core

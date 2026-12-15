@@ -397,3 +397,15 @@ test("forge frontend has no undefined identifiers in JSX props", () => {
   for (const m of jsx.matchAll(/appearance=\{([a-zA-Z]+)\}/g))
     assert.ok(jsx.includes(`const ${m[1]}`) || jsx.includes(`let ${m[1]}`), `${m[1]} is defined`);
 });
+
+test("forge-app package.json must not set type:module (breaks webpack CJS interop)", () => {
+  const pkg = JSON.parse(
+    readFileSync(new URL("../forge-app/package.json", import.meta.url), "utf8"),
+  );
+  // Regression (real Jira, Dec 2026): with "type": "module", the Forge
+  // bundler's webpack treated src/index.js as strict ESM and bound the
+  // default import of CJS @forge/resolver to its namespace object, so
+  // `new Resolver()` threw "out_namespaceObject is not a constructor"
+  // and both the issue panel and project page failed to render.
+  assert.notEqual(pkg.type, "module");
+});
