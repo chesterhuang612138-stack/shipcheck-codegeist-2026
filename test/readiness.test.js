@@ -409,3 +409,32 @@ test("forge-app package.json must not set type:module (breaks webpack CJS intero
   // and both the issue panel and project page failed to render.
   assert.notEqual(pkg.type, "module");
 });
+
+test("forge frontend only renders components that @forge/react exports", () => {
+  const jsx = readFileSync(new URL("../forge-app/src/frontend.jsx", import.meta.url), "utf8");
+  // Regression (real Jira, Dec 2026): frontend imported `Section`, which
+  // @forge/react does not export. The import bound to undefined, so the
+  // panel showed "Scoring…" then blanked the moment the report rendered
+  // (project page white screen, issue panel title only). UI Kit has no
+  // Section — layout sections are Stack/Box.
+  const importBlock = jsx.match(/import ForgeReconciler, \{([^}]+)\} from "@forge\/react"/);
+  assert.ok(importBlock, "frontend imports from @forge/react");
+  const imported = new Set(
+    importBlock[1].split(",").map((s) => s.trim()).filter(Boolean),
+  );
+  assert.ok(!imported.has("Section"), "Section is not a UI Kit export");
+  // Every capitalised JSX tag must be imported (or locally defined).
+  const defined = new Set([...imported, "App", "React"]);
+  for (const m of jsx.matchAll(/<([A-Z][A-Za-z0-9]*)/g))
+    assert.ok(defined.has(m[1]), `<${m[1]}> is imported/defined, not undefined`);
+  // When the Forge deps are installed, verify against the real exports.
+  try {
+    const dts =
+      readFileSync(new URL("../forge-app/node_modules/@forge/react/out/components/ui-kit-components.d.ts", import.meta.url), "utf8") +
+      readFileSync(new URL("../forge-app/node_modules/@forge/react/out/index.d.ts", import.meta.url), "utf8");
+    for (const name of imported)
+      assert.ok(new RegExp(`\\b${name}\\b`).test(dts), `${name} exists in @forge/react`);
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err; // CI without forge deps: static checks above still ran
+  }
+});

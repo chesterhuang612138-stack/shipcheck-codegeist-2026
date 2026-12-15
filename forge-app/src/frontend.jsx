@@ -7,7 +7,6 @@ import ForgeReconciler, {
   Inline,
   Lozenge,
   ProgressBar,
-  Section,
   SectionMessage,
   Stack,
   Text,
@@ -63,13 +62,15 @@ const App = () => {
     );
   if (!report) return <Text>Scoring release readiness…</Text>;
 
-  const capKeys = (keys, n = 8) =>
-    keys.length > n ? `${keys.slice(0, n).join(", ")} +${keys.length - n} more` : keys.join(", ");
+  const capKeys = (keys, n = 8) => {
+    const list = Array.isArray(keys) ? keys : [];
+    return list.length > n ? `${list.slice(0, n).join(", ")} +${list.length - n} more` : list.join(", ");
+  };
   const banner =
     report.color === "green" ? "success" : report.color === "amber" ? "warning" : "error";
   const fp = report.fastestPath;
   const deps = report.dependencies;
-  const penalties = report.breakdown.filter((b) => b.penalty > 0);
+  const penalties = (report.breakdown ?? []).filter((b) => b.penalty > 0);
   const maxPenalty = Math.max(24, ...penalties.map((b) => b.penalty));
 
   return (
@@ -144,7 +145,7 @@ const App = () => {
       )}
 
       {fp?.steps?.length > 0 && (
-        <Section>
+        <Stack space="space.100">
           <Heading size="small">Fastest path to shippable ({fp.target}+)</Heading>
           <Stack space="space.100">
             {fp.steps.map((s, idx) => (
@@ -161,16 +162,16 @@ const App = () => {
             Simulated by re-scoring after each fix, caps and knock-on effects included — not
             penalty arithmetic.
           </Text>
-        </Section>
+        </Stack>
       )}
 
-      <Section>
+      <Stack space="space.100">
         <Heading size="small">Do this before shipping</Heading>
-        {report.actions.length === 0 ? (
+        {(report.actions ?? []).length === 0 ? (
           <Text>Nothing blocking — clear to ship.</Text>
         ) : (
           <Stack space="space.100">
-            {report.actions.slice(0, 5).map((a) => (
+            {(report.actions ?? []).slice(0, 5).map((a) => (
               <Box key={a.rule}>
                 <Inline space="space.100" alignBlock="center">
                   <Lozenge appearance="removed">−{a.penalty} pts</Lozenge>
@@ -182,9 +183,9 @@ const App = () => {
             ))}
           </Stack>
         )}
-      </Section>
+      </Stack>
 
-      <Section>
+      <Stack space="space.100">
         <Heading size="small">Where the points went</Heading>
         {penalties.length === 0 ? (
           <Text>No points lost — every rule is clean.</Text>
@@ -214,27 +215,27 @@ const App = () => {
             {report.dataQuality.doneWithDocsPct}% of done work with docs links.
           </Text>
         )}
-      </Section>
+      </Stack>
 
       {report.ownerLoad?.owners?.length > 0 && (
-        <Section>
+        <Stack space="space.100">
           <Heading size="small">Who is carrying this release</Heading>
           <Stack space="space.100">
             {report.ownerLoad.owners.slice(0, 5).map((o) => (
               <Inline key={o.assignee} space="space.100" alignBlock="center">
-                <Badge appearance={o.blocked > 0 ? "important" : "primary"}>{o.open} open</Badge>
+                <Badge appearance={o.blocked > 0 ? "important" : "primary"}>{o.open}</Badge>
                 <Text>
-                  {o.assignee} — {o.highPriority} high-priority, {o.blocked} blocked,{" "}
+                  {o.assignee} — {o.open} open, {o.highPriority} high-priority, {o.blocked} blocked,{" "}
                   {o.overdue} overdue, {o.points} pts ({capKeys(o.keys)})
                 </Text>
               </Inline>
             ))}
           </Stack>
-        </Section>
+        </Stack>
       )}
 
       {report.releaseNotes && (
-        <Section>
+        <Stack space="space.100">
           <Heading size="small">Release notes draft</Heading>
           <Button appearance="subtle" onClick={() => setShowNotes(!showNotes)}>
             {showNotes ? "Hide draft" : "Show draft (Markdown, ready for Confluence)"}
@@ -246,7 +247,7 @@ const App = () => {
               ))}
             </Stack>
           )}
-        </Section>
+        </Stack>
       )}
 
       <Button appearance="primary" onClick={load}>
