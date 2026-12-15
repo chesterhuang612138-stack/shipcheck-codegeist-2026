@@ -37,6 +37,7 @@ const App = () => {
 
   const load = () => {
     setRefreshing(true);
+    setError(null);
     invoke("getReadiness", { projectKey, version })
       .then(setReport)
       .catch((e) => setError(String(e?.message ?? e)))
@@ -109,7 +110,7 @@ const App = () => {
           <Heading size="small">Fastest path to shippable ({fp.target}+)</Heading>
           <Stack space="space.100">
             {fp.steps.map((s, idx) => (
-              <Inline key={s.rule} space="space.100" alignBlock="center">
+              <Inline key={`${s.rule}-${idx}`} space="space.100" alignBlock="center">
                 <Badge appearance="primary">{idx + 1}</Badge>
                 <Text>
                   {s.fix} ({s.keys.join(", ")}) — +{s.gain} pts → {s.scoreAfter}/100, grade{" "}
@@ -147,6 +148,9 @@ const App = () => {
 
       <Section>
         <Heading size="small">Where the points went</Heading>
+        {penalties.length === 0 ? (
+          <Text>No points lost — every rule is clean.</Text>
+        ) : (
         <Stack space="space.100">
           {penalties.map((b) => (
             <Box key={b.id}>
@@ -164,6 +168,14 @@ const App = () => {
             </Box>
           ))}
         </Stack>
+        )}
+        {report.dataQuality && (
+          <Text>
+            Data completeness: {report.dataQuality.withEstimatePct}% of open work estimated,{" "}
+            {report.dataQuality.withDueDatePct}% with due dates,{" "}
+            {report.dataQuality.doneWithDocsPct}% of done work with docs links.
+          </Text>
+        )}
       </Section>
 
       <Button appearance="primary" onClick={load}>

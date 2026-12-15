@@ -58,10 +58,14 @@ function daysSince(iso, now) {
   return (now.getTime() - t) / 86_400_000;
 }
 
+export function isBlockedStatus(status) {
+  // Word-boundary match: "Blocked" counts, "Unblocked" must not.
+  return /\bblocked\b/.test(String(status ?? "").toLowerCase());
+}
+
 function isBlocked(issue, byKey = null) {
-  const status = String(issue?.status ?? "").toLowerCase();
   const labels = (issue?.labels ?? []).map((l) => String(l).toLowerCase());
-  if (status.includes("block") || labels.includes("blocked")) return true;
+  if (isBlockedStatus(issue?.status) || labels.includes("blocked")) return true;
   // A blocker link only blocks while the blocker is unfinished. A link to
   // a Done issue is history, not a blocker; a link to an issue outside
   // this release still counts (external dependency).
@@ -72,8 +76,9 @@ function isBlocked(issue, byKey = null) {
 }
 
 function isInReview(issue) {
+  // "In Review" / "Code Review" / "Reviewing" count; "Reviewed" does not.
   const status = String(issue?.status ?? "").toLowerCase();
-  return status.includes("review") || issue?.prStatus === "changes";
+  return /\breview(ing)?\b/.test(status) || issue?.prStatus === "changes";
 }
 
 /** Return the list of {issue, reason} hits for one rule. */
@@ -187,6 +192,21 @@ function scoreCore(release, now = new Date()) {
       blocked: breakdown.find((b) => b.id === "blocked").count,
     },
     donePct: issues.length ? Math.round((done.length / issues.length) * 100) : 100,
+    // How much of the score rests on real signals vs missing fields.
+    // A high score on thin data (no estimates, no due dates, no docs
+    // links) is weaker evidence than the same score on complete data,
+    // so the report says so instead of hiding it.
+    dataQuality: {
+      withEstimatePct: open.length
+        ? Math.round((open.filter((i) => i.storyPoints != null).length / open.length) * 100)
+        : 100,
+      withDueDatePct: open.length
+        ? Math.round((open.filter((i) => i.dueDate).length / open.length) * 100)
+        : 100,
+      doneWithDocsPct: done.length
+        ? Math.round((done.filter((i) => i.hasDocs).length / done.length) * 100)
+        : 100,
+    },
     breakdown,
     actions,
     topBlockers: breakdown
@@ -360,12 +380,14 @@ export function fastestPath(release, now = new Date(), target = 90) {
   let current = scoreCore({ ...release, issues }, now);
   const startScore = current.score;
   const steps = [];
-  const used = new Set();
 
-  while (current.score < target) {
+  // Rules may be revisited: a later fix can create new hits for an
+  // earlier rule (finishing high-priority work creates missing-docs
+  // debt). Every accepted step strictly raises the score, so this
+  // terminates; the step cap is a belt-and-braces bound.
+  while (current.score < target && steps.length < 20) {
     let best = null;
     for (const rule of RULES) {
-      if (used.has(rule.id)) continue;
       const hits = ruleHits(rule.id, issues, now);
       if (!hits.length) continue;
       const hitKeys = new Set(hits.map((h) => h.issue.key));
@@ -376,7 +398,6 @@ export function fastestPath(release, now = new Date(), target = 90) {
         best = { rule, keys: [...hitKeys], gain, scoreAfter: rescored.score, gradeAfter: rescored.grade, trial };
     }
     if (!best) break;
-    used.add(best.rule.id);
     issues = best.trial;
     steps.push({
       rule: best.rule.id,

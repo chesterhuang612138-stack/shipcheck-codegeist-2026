@@ -1,4 +1,5 @@
 const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let current = { report: null, issues: [], filter: "all" };
 let scenarioId = new URLSearchParams(location.search).get("scenario") || "checkout-v24";
 
@@ -23,13 +24,14 @@ function renderScore(r) {
   fg.style.stroke = COLOR[r.color];
   $("#counts").textContent =
     `${r.counts.done} of ${r.counts.total} done (${r.donePct}%) · ${r.counts.open} open · ${r.counts.blocked} blocked`;
-  $("#generatedAt").textContent = `Scored ${new Date(r.generatedAt).toLocaleString()}`;
+  $("#generatedAt").textContent = `Scored ${new Date(r.generatedAt).toLocaleString()}` +
+    (r.dataQuality ? ` · Data completeness: ${r.dataQuality.withEstimatePct}% estimated, ${r.dataQuality.withDueDatePct}% due-dated, ${r.dataQuality.doneWithDocsPct}% of done work documented` : "");
 }
 
 function renderActions(r) {
   const ol = $("#actions");
   ol.innerHTML = r.actions.map((a) =>
-    `<li><strong>−${a.penalty} pts · ${a.label}</strong> — ${a.action}<br><span class="muted">${a.keys.join(", ")}</span></li>`).join("");
+    `<li><strong>−${a.penalty} pts · ${esc(a.label)}</strong> — ${esc(a.action)}<br><span class="muted">${esc(a.keys.join(", "))}</span></li>`).join("");
   $("#noActions").hidden = r.actions.length > 0;
 }
 
@@ -68,8 +70,8 @@ function renderIssues() {
     return true;
   });
   $("#issues").innerHTML = rows.map((i) => `<tr>
-    <td><strong>${i.key}</strong></td><td>${i.summary}</td><td>${i.status}</td><td>${i.priority}</td>
-    <td>${i.assignee ?? "<span class='muted'>unassigned</span>"}</td><td>${i.prStatus}</td><td>${i.hasDocs ? "✓" : "—"}</td>
+    <td><strong>${esc(i.key)}</strong></td><td>${esc(i.summary)}</td><td>${esc(i.status)}</td><td>${esc(i.priority)}</td>
+    <td>${i.assignee ? esc(i.assignee) : "<span class='muted'>unassigned</span>"}</td><td>${esc(i.prStatus)}</td><td>${i.hasDocs ? "✓" : "—"}</td>
   </tr>`).join("") || `<tr><td colspan="7" class="muted">No issues in this view.</td></tr>`;
 }
 

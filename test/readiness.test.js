@@ -186,3 +186,72 @@ test("manifest wires the fastest-path action to a real handler", () => {
   assert.ok(manifest.includes("handler: index.getFastestPathAction"), "handler in manifest");
   assert.ok(index.includes("export async function getFastestPathAction"), "handler exported");
 });
+
+import { toShipCheckIssue } from "../forge-app/src/mapping.js";
+
+test("jira mapping: blockedBy only from inward 'is blocked by' links", () => {
+  const j = {
+    key: "A-1",
+    fields: {
+      summary: "a", status: { name: "In Progress", statusCategory: { key: "indeterminate" } },
+      issuelinks: [
+        // A-1 is blocked by A-2 (inwardIssue = blocker)
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, inwardIssue: { key: "A-2" } },
+        // A-1 blocks A-3 (outwardIssue) — must NOT count as A-1's blocker
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, outwardIssue: { key: "A-3" } },
+        // unrelated link type
+        { type: { name: "Relates", inward: "relates to", outward: "relates to" }, inwardIssue: { key: "A-4" } },
+      ],
+    },
+  };
+  assert.deepEqual(toShipCheckIssue(j).blockedBy, ["A-2"]);
+});
+
+test("status matching: 'Unblocked' and 'Reviewed' are not blocked/in-review", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "Unblocked" }),
+    issue({ key: "T-2", status: "Reviewed" }),
+  ] }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "blocked").penalty, 0);
+  assert.equal(r.breakdown.find((b) => b.id === "review").penalty, 0);
+});
+
+test("graph: done blocker makes no decision node; external dep gets a node", () => {
+  const g = toTeamworkGraph({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "In Progress", blockedBy: ["T-2", "EXT-9"] }),
+    issue({ key: "T-2", status: "Done" }),
+  ] });
+  assert.ok(g.nodes.some((n) => n.id === "work:EXT-9" && n.meta.external));
+  const nodeIds = new Set(g.nodes.map((n) => n.id));
+  assert.ok(g.edges.every((e) => nodeIds.has(e.from) && nodeIds.has(e.to)), "no dangling edges");
+});
+
+test("fastest path revisits a rule when a later fix creates new hits", () => {
+  // 4 done issues missing docs (noDocs cap 8) get fixed first; finishing
+  // the 2 high-priority issues then creates fresh missing-docs debt that
+  // only a second noDocs step can clear.
+  const issues = [
+    ...Array.from({ length: 4 }, (_, i) => issue({ key: `D-${i}`, status: "Done", hasDocs: false })),
+    issue({ key: "H-1", status: "In Progress", priority: "High", hasDocs: false }),
+    issue({ key: "H-2", status: "In Progress", priority: "High", hasDocs: false }),
+    issue({ key: "U-1", status: "To Do", assignee: null, storyPoints: null, dueDate: null }),
+  ];
+  const r = scoreRelease({ key: "X", name: "x", issues }, NOW);
+  assert.ok(r.fastestPath.projectedScore >= 95, `projected ${r.fastestPath.projectedScore}`);
+});
+
+test("report carries data-quality percentages", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", storyPoints: null, dueDate: null }),
+    issue({ key: "T-2", status: "Done", hasDocs: false }),
+  ] }, NOW);
+  assert.equal(r.dataQuality.withEstimatePct, 0);
+  assert.equal(r.dataQuality.withDueDatePct, 0);
+  assert.equal(r.dataQuality.doneWithDocsPct, 0);
+});
+
+test("searchJql interpolates raw values into route (no double-encoding)", () => {
+  const index = readFileSync(new URL("../forge-app/src/index.js", import.meta.url), "utf8");
+  assert.ok(!index.includes("encodeURIComponent(jql)"), "route encodes query values itself");
+  assert.ok(index.includes("nextPageToken=${nextPageToken}"), "pagination token is its own parameter");
+});

@@ -1,8 +1,8 @@
 # ShipCheck — demo video script (< 5 minutes, public YouTube)
 
 > **Status: VIDEO DONE — `demo-video.mp4`, 86 seconds, 1920×1080,** real
-> demo-dashboard footage + English narration. Upload it to YouTube as
-> **Public** and paste the link into the Devpost submission. The shot
+> demo-dashboard footage + English narration. Uploaded Public:
+> https://youtu.be/v5OLPyIFDnQ — link is in the Devpost submission. The shot
 > list below is the original plan; the shipped video follows the same
 > arc in 7 scenes (title → messy release → action list → clean release →
 > Teamwork Graph/MCP → where it lives → close).

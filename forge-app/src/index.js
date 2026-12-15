@@ -3,58 +3,7 @@ import api, { route } from "@forge/api";
 import { scoreRelease } from "./readiness.js";
 import { toTeamworkGraph } from "./graph.js";
 import { FALLBACK_RELEASE } from "./sample.js";
-
-/**
- * Map one Jira issue (REST API v3 shape) onto ShipCheck's Issue shape.
- * Best-effort mappings, documented honestly:
- * - PR status: Jira doesn't carry Bitbucket PR state on the issue, so we
- *   read it from labels when present (pr-open / pr-approved / pr-changes /
- *   pr-merged). No label => 'none'.
- * - hasDocs: true when the issue links to a Confluence page (issuelink type
- *   name contains "Confluence") or carries a 'docs' label.
- * - dueDate: fields.duedate; storyPoints: fields.customfield_10016 is the
- *   usual Story Points field, but its ID varies per site, so we also accept
- *   a 'points:<n>' label as fallback.
- */
-function toShipCheckIssue(j) {
-  const f = j.fields ?? {};
-  const labels = (f.labels ?? []).map((l) => String(l).toLowerCase());
-  const prLabel = labels.find((l) => l.startsWith("pr-"));
-  const prStatus = prLabel ? prLabel.slice(3) : "none";
-  const pointsLabel = labels.find((l) => /^points:\d+$/.test(l));
-  const storyPoints =
-    typeof f.customfield_10016 === "number"
-      ? f.customfield_10016
-      : pointsLabel
-        ? Number(pointsLabel.split(":")[1])
-        : null;
-  const hasDocs =
-    labels.includes("docs") ||
-    (f.issuelinks ?? []).some((link) =>
-      JSON.stringify(link).toLowerCase().includes("confluence"),
-    );
-  return {
-    key: j.key,
-    summary: f.summary ?? j.key,
-    type: f.issuetype?.name ?? "Task",
-    status: f.status?.name ?? "To Do",
-    // Custom workflow statuses ("Shipped", "Verified") are done when
-    // their category says so — the engine trusts this over the name.
-    statusCategory: f.status?.statusCategory?.key ?? null,
-    priority: f.priority?.name ?? "Medium",
-    assignee: f.assignee?.displayName ?? null,
-    updatedAt: f.updated ?? null,
-    labels,
-    prStatus: ["open", "approved", "changes", "merged"].includes(prStatus) ? prStatus : "none",
-    hasDocs,
-    storyPoints,
-    dueDate: f.duedate ?? null,
-    blockedBy: (f.issuelinks ?? [])
-      .filter((link) => link.type?.name?.toLowerCase().includes("block"))
-      .map((link) => link.inwardIssue?.key ?? link.outwardIssue?.key)
-      .filter(Boolean),
-  };
-}
+import { toShipCheckIssue } from "./mapping.js";
 
 const FIELDS =
   "summary,issuetype,status,priority,assignee,updated,labels,duedate,issuelinks,customfield_10016";
@@ -64,9 +13,15 @@ async function searchJql(client, jql) {
   const issues = [];
   let nextPageToken;
   for (let page = 0; page < 5; page++) {
-    const token = nextPageToken ? `&nextPageToken=${encodeURIComponent(nextPageToken)}` : "";
+    // NOTE: `route` percent-encodes interpolated query values itself.
+    // Pre-encoding with encodeURIComponent double-encodes (Jira then sees
+    // a literal '%' and rejects the JQL with HTTP 400), and interpolating
+    // a pre-built "&nextPageToken=..." string gets its & and = encoded
+    // too. Interpolate raw values, one parameter at a time.
     const res = await client.requestJira(
-      route`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${FIELDS}&maxResults=100${token}`,
+      nextPageToken
+        ? route`/rest/api/3/search/jql?jql=${jql}&fields=${FIELDS}&maxResults=100&nextPageToken=${nextPageToken}`
+        : route`/rest/api/3/search/jql?jql=${jql}&fields=${FIELDS}&maxResults=100`,
     );
     if (!res.ok) throw new Error(`Jira search failed: ${res.status}`);
     const data = await res.json();
@@ -188,7 +143,10 @@ function summarise(report, demo) {
     `${report.counts.blocked} blocked.` +
     (top ? ` Top actions: ${top}.` : " Nothing blocking — clear to ship.") +
     path +
-    depNote
+    depNote +
+    (report.dataQuality && report.dataQuality.withEstimatePct < 50
+      ? ` Note: only ${report.dataQuality.withEstimatePct}% of open work has an estimate, so treat the score as a floor, not a promise.`
+      : "")
   );
 }
 

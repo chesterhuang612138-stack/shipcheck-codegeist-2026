@@ -13,6 +13,8 @@
  * Pure + dependency-free, like readiness.js. Mirrored to forge-app/src/graph.js.
  */
 
+import { isBlockedStatus, isDone } from "./readiness.js";
+
 export function toTeamworkGraph(release) {
   const issues = Array.isArray(release?.issues) ? release.issues : [];
   const nodes = [];
@@ -50,9 +52,17 @@ export function toTeamworkGraph(release) {
       edges.push({ from: people.get(issue.assignee), to: workId, type: "OWNS" });
     }
 
+    // Same semantics as the scoring engine: only open work counts as
+    // blocked, and a link to a finished blocker is history, not a
+    // decision still waiting to be made.
+    const byKey = new Map(issues.map((i) => [i.key, i]));
     const blocked =
-      String(issue.status ?? "").toLowerCase().includes("block") ||
-      (Array.isArray(issue.blockedBy) && issue.blockedBy.length > 0);
+      !isDone(issue) &&
+      (isBlockedStatus(issue.status) ||
+        (issue.blockedBy ?? []).some((k) => {
+          const b = byKey.get(k);
+          return !b || !isDone(b);
+        }));
     if (blocked) {
       const decisionId = `decision:${issue.key}-unblock`;
       nodes.push({
@@ -65,6 +75,15 @@ export function toTeamworkGraph(release) {
     }
 
     for (const dep of issue.blockedBy ?? []) {
+      // External dependencies get their own node so no edge dangles.
+      if (!issues.some((i) => i.key === dep) && !nodes.some((n) => n.id === `work:${dep}`)) {
+        nodes.push({
+          id: `work:${dep}`,
+          type: "work",
+          label: dep,
+          meta: { key: dep, external: true },
+        });
+      }
       edges.push({ from: workId, to: `work:${dep}`, type: "DEPENDS_ON" });
     }
   }
