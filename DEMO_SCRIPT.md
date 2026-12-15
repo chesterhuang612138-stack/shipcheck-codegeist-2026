@@ -1,11 +1,13 @@
 # ShipCheck — demo video script (< 5 minutes, public YouTube)
 
-> **Status: VIDEO DONE — `demo-video.mp4`, 86 seconds, 1920×1080,** real
-> demo-dashboard footage + English narration. Uploaded Public:
-> https://youtu.be/v5OLPyIFDnQ — link is in the Devpost submission. The shot
-> list below is the original plan; the shipped video follows the same
-> arc in 7 scenes (title → messy release → action list → clean release →
-> Teamwork Graph/MCP → where it lives → close).
+> **Status: v1 uploaded** — `demo-video.mp4`, 86 seconds, Public:
+> https://youtu.be/v5OLPyIFDnQ (link currently in the Devpost submission).
+> **v2 recorded locally** — `demo-video-v2.mp4`, 111 seconds, 1920×1080,
+> English narration + burned-in captions, 8 scenes (title → messy release
+> + confidence band → fastest path + what-if → dependency cycle → owner
+> load + release notes → Rovo/MCP → clean release → close). v2 still
+> needs a YouTube upload (Public) and a Devpost link swap; until then v1
+> remains the submitted video. The shot list below is the original plan.
 
 ## Shot list
 
@@ -19,13 +21,14 @@
 | 5 | 3:20–3:55 | Jira (if Forge is installed): issue panel + project page. If not installed: show `forge-app/` code briefly + say the install link is in the submission. | "In Jira, ShipCheck lives where the work is — an issue panel and a project page, reading live Jira data. [If not installed: The Forge app is in the repo; the installation link for judges is in the Devpost submission.]" |
 | 6 | 3:55–4:10 | Title card + repo/Devpost link on screen. | "ShipCheck: one score, every point explained, so teams ship with confidence. Built on Forge for Codegeist 2026." |
 
-## Optional re-record (not done — current video is the submitted one)
+## v2 re-record (done locally, upload pending)
 
-The shipped 86-second video predates the fastest-path simulation, the
-dependency-cycle warning and the Rovo agent. A re-record showing
-Checkout v2.4's fastest path (27 → 91 in 5 steps), the blocked
-release's cycle warning, and one Rovo exchange would strengthen
-Presentation; it needs a YouTube re-upload and a Devpost link swap.
+`demo-video-v2.mp4` (111s) shows Checkout v2.4's fastest path
+(27 → 91 in 5 steps), the what-if simulator, the blocked release's
+cycle warning, owner load, the release-notes draft and the Rovo/MCP
+surface, with narration and captions. Remaining: upload Public to
+YouTube, swap the Devpost video link, and (after seeding real Jira
+issues per `docs/jira-seed.md`) optionally add live-Jira footage.
 
 ## Recording checklist for Chester
 

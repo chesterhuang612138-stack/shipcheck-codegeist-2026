@@ -13,7 +13,7 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { scoreRelease } from "../src/readiness.js";
+import { scoreRelease, simulateFixes } from "../src/readiness.js";
 import { toTeamworkGraph } from "../src/graph.js";
 import { SCENARIOS, materialise } from "../src/sample-data.js";
 
@@ -35,6 +35,11 @@ const MCP_TOOLS = [
   {
     name: "get_fastest_path",
     description: "Simulate fixing one problem at a time and return the fastest path to a shippable score, each step with its exact point gain, plus root blockers and dependency cycles.",
+    inputSchema: { type: "object", properties: { scenario: { type: "string", enum: Object.keys(SCENARIOS) } } },
+  },
+  {
+    name: "get_release_notes",
+    description: "Draft Markdown release notes from the readiness report: shipped work, known blocked issues, verdict and confidence band.",
     inputSchema: { type: "object", properties: { scenario: { type: "string", enum: Object.keys(SCENARIOS) } } },
   },
   {
@@ -68,6 +73,18 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, path === "/api/readiness" ? scoreRelease(s.release) : toTeamworkGraph(s.release));
     }
     if (path === "/mcp/tools") return json(res, 200, { tools: MCP_TOOLS });
+    if (path === "/api/simulate" && req.method === "POST") {
+      let body = "";
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 65_536) return json(res, 413, { error: "request body too large" });
+      }
+      let parsed;
+      try { parsed = JSON.parse(body || "{}"); } catch { return json(res, 400, { error: "invalid JSON body" }); }
+      const sc = SCENARIOS[parsed.scenario ?? "checkout-v24"];
+      if (!sc) return json(res, 404, { error: "unknown scenario" });
+      return json(res, 200, simulateFixes(materialise(sc), parsed.fixes ?? []));
+    }
     if (path === "/mcp/invoke" && req.method === "POST") {
       let body = "";
       for await (const chunk of req) {
@@ -92,6 +109,10 @@ const server = http.createServer(async (req, res) => {
       if (tool === "get_fastest_path") {
         const r = scoreRelease(release);
         return json(res, 200, { tool, result: { score: r.score, grade: r.grade, fastestPath: r.fastestPath, dependencies: r.dependencies } });
+      }
+      if (tool === "get_release_notes") {
+        const r = scoreRelease(release);
+        return json(res, 200, { tool, result: { score: r.score, grade: r.grade, confidence: r.confidence, releaseNotes: r.releaseNotes } });
       }
       if (tool === "get_teamwork_graph") return json(res, 200, { tool, result: toTeamworkGraph(release) });
       return json(res, 404, { error: `unknown tool: ${tool}` });

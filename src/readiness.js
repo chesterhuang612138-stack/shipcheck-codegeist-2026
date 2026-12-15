@@ -155,6 +155,9 @@ export function scoreRelease(release, now = new Date()) {
   const issues = Array.isArray(release?.issues) ? release.issues : [];
   report.dependencies = analyzeDependencies(issues);
   report.fastestPath = fastestPath(release, now);
+  report.confidence = scoreConfidence(report);
+  report.ownerLoad = ownerLoad(issues, now);
+  report.releaseNotes = releaseNotes(release, report);
   return report;
 }
 
@@ -446,4 +449,131 @@ export function fastestPath(release, now = new Date(), target = 90) {
     pointsToNextGrade: nextThreshold === null ? 0 : nextThreshold - startScore,
     nextGradeAt: nextThreshold,
   };
+}
+
+/**
+ * Score confidence: how much evidence the score rests on. A 90 built on
+ * complete estimates/dates/docs is a promise; a 90 with no estimates and
+ * no due dates is a floor. Returns a 0-100 confidence, a plain label, and
+ * an uncertainty band around the score derived from the missing signals,
+ * so "27/100" can be read as "27, plausibly 19-35 on this data".
+ */
+export function scoreConfidence(report) {
+  const dq = report?.dataQuality ?? { withEstimatePct: 100, withDueDatePct: 100, doneWithDocsPct: 100 };
+  const completeness = Math.round(
+    dq.withEstimatePct * 0.45 + dq.withDueDatePct * 0.35 + dq.doneWithDocsPct * 0.2,
+  );
+  const total = report?.counts?.total ?? 0;
+  // Tiny releases are noisier evidence than large ones.
+  const sizeFactor = total === 0 ? 0 : total < 3 ? 0.7 : total < 8 ? 0.88 : 1;
+  const confidence = Math.round(completeness * sizeFactor);
+  const halfBand = Math.round(((100 - confidence) / 100) * 18);
+  const score = report?.score ?? 0;
+  return {
+    confidence,
+    label: confidence >= 85 ? "high" : confidence >= 60 ? "medium" : "low",
+    bandLow: Math.max(0, score - halfBand),
+    bandHigh: Math.min(100, score + halfBand),
+    note:
+      confidence >= 85
+        ? "Score rests on complete data."
+        : confidence >= 60
+          ? "Mostly complete data — read the band, not just the number."
+          : "Thin data — treat the score as a floor, not a promise.",
+  };
+}
+
+/**
+ * Owner load: who is carrying the release, and who is the bottleneck.
+ * Counts open / high-priority / blocked / overdue work and open story
+ * points per assignee (unassigned work is its own row — it is usually
+ * the most dangerous owner of all: nobody).
+ */
+export function ownerLoad(issues, now = new Date()) {
+  const list = Array.isArray(issues) ? issues : [];
+  const blockedKeys = new Set(ruleHits("blocked", list, now).map((h) => h.issue.key));
+  const overdueKeys = new Set(ruleHits("overdue", list, now).map((h) => h.issue.key));
+  const rows = new Map();
+  for (const i of list) {
+    if (isDone(i)) continue;
+    const name = hasAssignee(i) ? i.assignee.trim() : "(unassigned)";
+    const row = rows.get(name) ?? { assignee: name, open: 0, highPriority: 0, blocked: 0, overdue: 0, points: 0, keys: [] };
+    row.open += 1;
+    if (["highest", "high"].includes(String(i.priority ?? "").trim().toLowerCase())) row.highPriority += 1;
+    if (blockedKeys.has(i.key)) row.blocked += 1;
+    if (overdueKeys.has(i.key)) row.overdue += 1;
+    if (hasEstimate(i)) row.points += i.storyPoints;
+    row.keys.push(i.key);
+    rows.set(name, row);
+  }
+  const owners = [...rows.values()].sort(
+    (a, b) => b.blocked - a.blocked || b.highPriority - a.highPriority || b.open - a.open,
+  );
+  return { owners, bottleneck: owners[0] ?? null };
+}
+
+/**
+ * What-if simulator: apply the named rule fixes (in the given order) and
+ * re-score for real after each one. Powers the demo's interactive
+ * checkboxes and lets an agent answer "what if we just clear review and
+ * assign owners?" with exact numbers instead of vibes.
+ */
+export function simulateFixes(release, ruleIds, now = new Date()) {
+  const wanted = [...new Set(Array.isArray(ruleIds) ? ruleIds : [])].filter((id) => FIXES[id]);
+  let issues = (Array.isArray(release?.issues) ? release.issues : []).map((i) => ({ ...i }));
+  let current = scoreCore({ ...release, issues }, now);
+  const startScore = current.score;
+  const steps = [];
+  for (const id of wanted) {
+    const hits = ruleHits(id, issues, now);
+    if (!hits.length) {
+      steps.push({ rule: id, fix: FIX_TEXT[id], keys: [], gain: 0, scoreAfter: current.score, gradeAfter: current.grade });
+      continue;
+    }
+    const hitKeys = new Set(hits.map((h) => h.issue.key));
+    issues = issues.map((i) => (hitKeys.has(i.key) ? FIXES[id](i, now) : i));
+    const rescored = scoreCore({ ...release, issues }, now);
+    steps.push({
+      rule: id, fix: FIX_TEXT[id], keys: [...hitKeys],
+      gain: rescored.score - current.score,
+      scoreAfter: rescored.score, gradeAfter: rescored.grade,
+    });
+    current = rescored;
+  }
+  return { startScore, steps, projectedScore: current.score, projectedGrade: current.grade, verdict: current.verdict };
+}
+
+/**
+ * Release-notes draft (Markdown) generated from the same report:
+ * what shipped, known issues, and the readiness verdict — ready to paste
+ * into Confluence. Lists are capped so a 500-issue release stays readable.
+ */
+export function releaseNotes(release, report) {
+  const issues = Array.isArray(release?.issues) ? release.issues : [];
+  const done = issues.filter(isDone);
+  const blockedKeys = new Set(report?.topBlockers ?? []);
+  const known = issues.filter((i) => !isDone(i) && blockedKeys.has(i.key));
+  const line = (i) => `- **${i.key}** ${i.summary ?? ""}`.trimEnd();
+  const cap = (arr, n = 20) =>
+    arr.length > n ? [...arr.slice(0, n), `- …and ${arr.length - n} more`] : arr;
+  const conf = report?.confidence;
+  return [
+    `# ${report?.releaseName ?? release?.name ?? "Release"} — release notes`,
+    "",
+    `Readiness: **${report?.score ?? "?"}/100 (grade ${report?.grade ?? "?"}) — ${report?.verdict ?? ""}**` +
+      (conf ? ` · confidence ${conf.label} (${conf.confidence}%), plausible range ${conf.bandLow}–${conf.bandHigh}` : ""),
+    "",
+    `## Shipped (${done.length})`,
+    ...(done.length ? cap(done.map(line)) : ["- Nothing marked done yet."]),
+    "",
+    `## Known issues (${known.length} blocked)`,
+    ...(known.length ? cap(known.map(line)) : ["- No blocked work."]),
+    "",
+    "## Before shipping",
+    ...((report?.actions ?? []).length
+      ? report.actions.slice(0, 5).map((a) => `- ${a.action} (${a.keys.join(", ")})`)
+      : ["- Nothing blocking — clear to ship."]),
+    "",
+    "_Generated by ShipCheck from live Jira data. Every point explained._",
+  ].join("\n");
 }

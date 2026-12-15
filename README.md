@@ -39,10 +39,20 @@ judges install from the installation link in the Devpost submission.
   blocked; custom workflow statuses are recognised via Jira's status
   category, so "Shipped" counts as done.
 - **Honest about thin data.** Every report carries data-completeness
-  percentages (estimates, due dates, docs links); when estimate
-  coverage is under 50% the Rovo summary says to treat the score as a
-  floor, not a promise. Releases over 500 issues are scored on the 500
-  most recently updated and flagged as partial, never silently whole.
+  percentages (estimates, due dates, docs links) and a **confidence
+  band** — "27/100, plausibly 24–30 on this data" — so a score built on
+  missing estimates reads as a floor, not a promise. Releases over 500
+  issues are scored on the 500 most recently updated and flagged as
+  partial, never silently whole.
+- **What-if simulator.** Tick the fixes you are actually willing to do
+  and ShipCheck re-scores the release for real after each one
+  (`POST /api/simulate`), exact gains and knock-on effects included.
+- **Who is carrying this release.** Owner load per assignee (open /
+  high-priority / blocked / overdue / points, unassigned included) with
+  the bottleneck owner named.
+- **Release-notes draft.** One click (or one Rovo question) turns the
+  report into Markdown release notes — shipped work, known blocked
+  issues, verdict and confidence — ready to paste into Confluence.
 - **Where it lives:** a Jira **issue panel** ("ShipCheck — can we ship?")
   and a Jira **project page** with the full breakdown, plus a **Rovo agent**
   ("Can we ship this release?") that answers from live Jira context.
@@ -50,10 +60,11 @@ judges install from the installation link in the Devpost submission.
   goal / work / people / decision — and edges
   (`PART_OF` / `OWNS` / `BLOCKED_BY` / `DEPENDS_ON`).
 - **MCP tools:** `get_release_readiness`, `list_release_blockers`,
-  `get_fastest_path`, `get_teamwork_graph` — so Rovo agents and other AI
+  `get_fastest_path`, `get_teamwork_graph`, `get_release_notes` — so Rovo agents and other AI
   tools can query the same engine. The Rovo agent answers "can we
-  ship?", "what's blocking us?" and "what's the fastest path to
-  shippable?" with exact point gains quoted from the simulation.
+  ship?", "what's blocking us?", "what's the fastest path to
+  shippable?" and "draft the release notes" with exact point gains
+  quoted from the simulation.
 
 ## How it meets the Codegeist 2026 brief
 
@@ -65,12 +76,13 @@ judges install from the installation link in the Devpost submission.
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
 | Demo video (< 5 min, public YouTube) | `demo-video.mp4` (< 3 min) uploaded to YouTube for the submission |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (34 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (40 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
-Real demo-dashboard captures (messy release 27/D with fastest path,
-clean release 100/A, blocked release with dependency cycle) are in the
+Real demo-dashboard captures (messy release 27/D with fastest path and
+what-if simulator, clean release 100/A, blocked release with dependency
+cycle, owner load + release notes, Teamwork Graph + MCP, architecture) are in the
 Devpost submission gallery; run `npm run demo` to see the same
 dashboard live. (Screenshot/video binaries live in the Devpost gallery
 and on YouTube, not in this repo.)
@@ -94,7 +106,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 34 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 40 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -104,7 +116,8 @@ release** (23/D), **Clean release** (100/A). APIs:
 
 - `GET /api/readiness?scenario=checkout-v24`
 - `GET /api/graph?scenario=checkout-v24`
-- `GET /mcp/tools` · `POST /mcp/invoke` (`get_release_readiness`, `list_release_blockers`, `get_fastest_path`, `get_teamwork_graph`)
+- `POST /api/simulate` `{scenario, fixes: [ruleIds]}` — what-if re-score
+- `GET /mcp/tools` · `POST /mcp/invoke` (`get_release_readiness`, `list_release_blockers`, `get_fastest_path`, `get_teamwork_graph`, `get_release_notes`)
 
 ## Deploy to Forge (reproduce it — free Atlassian developer account)
 
@@ -147,8 +160,8 @@ screen — it never pretends sample data is live data.
 
 | Bonus ($1,500 each, 6 winners per bonus) | Status |
 |---|---|
-| Best Agents — Rovo/Assignable agents | **Implemented** — `rovo:agent` with prompt + starters, wired to four real `action` modules (`get-release-readiness`, `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`, all GET) whose handlers run the scoring engine on live Jira data. |
-| Best app with Atlassian MCP | **Implemented** — `rovo:mcp` module exposes the same four actions as MCP tools (endpoint `https://mcp.atlassian.com/forge/<appId>` after install; a site admin enables external exposure). The standalone demo mirrors them at `/mcp/tools` + `/mcp/invoke`. |
+| Best Agents — Rovo/Assignable agents | **Implemented** — `rovo:agent` with prompt + starters, wired to five real `action` modules (`get-release-readiness`, `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`, `get-release-notes`, all GET) whose handlers run the scoring engine on live Jira data. |
+| Best app with Atlassian MCP | **Implemented** — `rovo:mcp` module exposes the same five actions as MCP tools (endpoint `https://mcp.atlassian.com/forge/<appId>` after install; a site admin enables external exposure). The standalone demo mirrors them at `/mcp/tools` + `/mcp/invoke`. |
 | Best apps with Teamwork Graph integration | **Implemented** — `src/graph.js` maps any release to goal/work/people/decision nodes + edges; demo visualises it; Forge resolver `getTeamworkGraph` exposes it. Live TWG API calls need a tenant token at deploy time. |
 | Best Marketplace published app | **Not attempted** — Marketplace review takes time and is out of scope for this entry; skip it rather than fake it. |
 
@@ -160,7 +173,7 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 34 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 40 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
 - ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
@@ -184,9 +197,11 @@ flowchart LR
   E --> P[Fastest-path simulation<br/>re-score after each fix]
   E --> D[Dependency analysis<br/>root blockers · chains · cycles]
   E --> G[Teamwork Graph model<br/>goal / work / people / decision]
+  E --> C[Confidence band · owner load<br/>what-if simulator · release notes]
   P --> U[Jira issue panel + project page<br/>Rovo agent · MCP tools]
   D --> U
   G --> U
+  C --> U
 ```
 
 The engine (`src/readiness.js`) is pure, deterministic and
@@ -198,11 +213,12 @@ video are the numbers the installed app computes.
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (34 tests)
+├── test/                 # node:test suite (40 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
 │   └── src/              # index.js, frontend.jsx, sample.js + mirrored core
 ├── scripts/              # sync-forge-core.mjs (keeps Forge core identical)
+├── docs/                 # architecture.html (gallery architecture visual)
 ├── screenshots/          # demo-dashboard captures (Devpost gallery; binaries not in git)
 ├── demo-video.mp4        # 86s demo video (YouTube submission; binary not in git)
 ├── LICENSE               # MIT

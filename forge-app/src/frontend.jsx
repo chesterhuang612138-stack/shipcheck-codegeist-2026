@@ -30,6 +30,7 @@ const App = () => {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
 
   const projectKey =
     context?.extension?.project?.key ?? context?.extension?.issue?.key?.split("-")[0];
@@ -87,6 +88,25 @@ const App = () => {
       </SectionMessage>
 
       <ProgressBar value={report.score / 100} ariaLabel={`Readiness score ${report.score} of 100`} />
+      {report.confidence && (
+        <Inline space="space.100" alignBlock="center">
+          <Lozenge
+            appearance={
+              report.confidence.label === "high"
+                ? "success"
+                : report.confidence.label === "medium"
+                  ? "inprogress"
+                  : "removed"
+            }
+          >
+            Confidence {report.confidence.label} · {report.confidence.confidence}%
+          </Lozenge>
+          <Text>
+            Plausible range {report.confidence.bandLow}–{report.confidence.bandHigh} on this
+            data. {report.confidence.note}
+          </Text>
+        </Inline>
+      )}
 
       {report.demo && (
         <SectionMessage appearance="information" title="Demo data">
@@ -173,7 +193,7 @@ const App = () => {
           {penalties.map((b) => (
             <Box key={b.id}>
               <Inline space="space.100" alignBlock="center">
-                <Lozenge appearance={tone}>−{b.penalty}</Lozenge>
+                <Lozenge appearance="removed">−{b.penalty}</Lozenge>
                 <Text>
                   {b.label} ({b.count} issue{b.count === 1 ? "" : "s"}):{" "}
                   {capKeys(b.issues.map((i) => i.key))}
@@ -195,6 +215,39 @@ const App = () => {
           </Text>
         )}
       </Section>
+
+      {report.ownerLoad?.owners?.length > 0 && (
+        <Section>
+          <Heading size="small">Who is carrying this release</Heading>
+          <Stack space="space.100">
+            {report.ownerLoad.owners.slice(0, 5).map((o) => (
+              <Inline key={o.assignee} space="space.100" alignBlock="center">
+                <Badge appearance={o.blocked > 0 ? "important" : "primary"}>{o.open} open</Badge>
+                <Text>
+                  {o.assignee} — {o.highPriority} high-priority, {o.blocked} blocked,{" "}
+                  {o.overdue} overdue, {o.points} pts ({capKeys(o.keys)})
+                </Text>
+              </Inline>
+            ))}
+          </Stack>
+        </Section>
+      )}
+
+      {report.releaseNotes && (
+        <Section>
+          <Heading size="small">Release notes draft</Heading>
+          <Button appearance="subtle" onClick={() => setShowNotes(!showNotes)}>
+            {showNotes ? "Hide draft" : "Show draft (Markdown, ready for Confluence)"}
+          </Button>
+          {showNotes && (
+            <Stack space="space.050">
+              {report.releaseNotes.split("\n").map((line, idx) => (
+                <Text key={idx}>{line || " "}</Text>
+              ))}
+            </Stack>
+          )}
+        </Section>
+      )}
 
       <Button appearance="primary" onClick={load}>
         {refreshing ? "Re-scoring…" : "Re-score now"}

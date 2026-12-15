@@ -8,80 +8,121 @@
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>✅ ShipCheck <span class="sub">— Release Readiness for Jira</span></h1>
-    <p class="tag">Can we ship this release? One score, every point explained. Built on Atlassian Forge for Codegeist 2026.</p>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <div>
+      <h1>ShipCheck <span class="sub">Release Readiness for Jira</span></h1>
+      <p class="tag">Can we ship? One score, every point explained — plus the fastest path to shippable. Built on Atlassian Forge for Codegeist 2026.</p>
+    </div>
   </div>
   <label class="picker">Release
-    <select id="scenario"></select>
+    <select id="scenario" aria-label="Choose a sample release"></select>
   </label>
 </header>
 
 <main>
-  <section class="score-card" id="scoreCard">
+  <section class="hero" id="overview">
     <div class="ring-wrap">
-      <svg viewBox="0 0 120 120" class="ring" aria-hidden="true">
+      <svg viewBox="0 0 120 120" class="ring" role="img" aria-label="Readiness score ring">
         <circle cx="60" cy="60" r="52" class="ring-bg"/>
         <circle cx="60" cy="60" r="52" class="ring-fg" id="ringFg"/>
       </svg>
       <div class="ring-text"><span id="scoreNum">–</span><small>/ 100</small></div>
     </div>
-    <div class="score-meta">
+    <div class="hero-meta">
       <p class="verdict" id="verdict">Loading…</p>
-      <p class="counts" id="counts"></p>
+      <div class="chips" id="kpis"></div>
+      <p class="confidence" id="confidence"></p>
       <p class="hint" id="generatedAt"></p>
     </div>
-  </section>
-
-  <section>
-    <h2>🎯 What to do before shipping</h2>
-    <ol id="actions" class="actions"></ol>
-    <p id="noActions" class="muted" hidden>Nothing blocking — this release is clear to ship. 🎉</p>
-  </section>
-
-  <section>
-    <h2>🚀 Fastest path to shippable</h2>
-    <p class="muted">ShipCheck simulates fixing one problem at a time — each step is a real re-score, caps and knock-on effects included — and picks the order that buys the most points first.</p>
-    <p id="depAlerts" class="alerts"></p>
-    <ol id="fastestPath" class="actions"></ol>
-    <p id="pathSummary" class="counts"></p>
-  </section>
-
-  <section>
-    <h2>📊 Where the points went</h2>
-    <div id="breakdown" class="breakdown"></div>
-  </section>
-
-  <section>
-    <h2>🗂️ Issues</h2>
-    <div class="filters" id="filters">
-      <button data-f="all" class="on">All</button>
-      <button data-f="open">Open</button>
-      <button data-f="blocked">Blocked</button>
-      <button data-f="done">Done</button>
+    <div class="hero-side">
+      <h3>Data completeness</h3>
+      <div id="dataQuality"></div>
     </div>
+  </section>
+
+  <div class="grid">
+    <section id="path">
+      <h2>Fastest path to shippable</h2>
+      <p class="muted">Simulates fixing one problem at a time — each step is a real re-score, caps and knock-on effects included — and picks the order that buys the most points first.</p>
+      <div id="depAlerts" class="alerts"></div>
+      <ol id="fastestPath" class="steps"></ol>
+      <p id="pathSummary" class="summary-line"></p>
+    </section>
+
+    <section id="whatif">
+      <h2>What-if simulator</h2>
+      <p class="muted">Tick the fixes you are actually willing to do. ShipCheck re-scores the release for real after each one — no penalty arithmetic.</p>
+      <div id="whatifList" class="whatif-list"></div>
+      <p class="summary-line" id="whatifResult">No fixes selected yet.</p>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section id="actionsSection">
+      <h2>What to do before shipping</h2>
+      <ol id="actions" class="actions"></ol>
+      <p id="noActions" class="muted" hidden>Nothing blocking — this release is clear to ship.</p>
+    </section>
+
+    <section id="breakdownSection">
+      <h2>Where the points went</h2>
+      <div id="breakdown" class="breakdown"></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section id="owners">
+      <h2>Who is carrying this release</h2>
+      <div id="ownerLoad"></div>
+    </section>
+
+    <section id="notes">
+      <div class="section-head">
+        <h2>Release notes draft</h2>
+        <button id="copyNotes" class="btn" type="button">Copy Markdown</button>
+      </div>
+      <p class="muted">Generated from the same report — shipped work, known issues, verdict. Ready to paste into Confluence.</p>
+      <pre id="releaseNotes" class="notes">Loading…</pre>
+    </section>
+  </div>
+
+  <section id="issuesSection">
+    <h2>Issues</h2>
+    <div class="filters" id="filters" role="group" aria-label="Filter issues">
+      <button data-f="all" class="on" type="button">All</button>
+      <button data-f="open" type="button">Open</button>
+      <button data-f="blocked" type="button">Blocked</button>
+      <button data-f="done" type="button">Done</button>
+    </div>
+    <div class="table-wrap">
     <table>
       <thead><tr><th>Key</th><th>Summary</th><th>Status</th><th>Priority</th><th>Assignee</th><th>PR</th><th>Docs</th></tr></thead>
       <tbody id="issues"></tbody>
     </table>
+    </div>
   </section>
 
-  <section>
-    <h2>🕸️ Teamwork Graph view</h2>
-    <p class="muted">Same release as graph nodes — goal, work, people, decisions — the way ShipCheck feeds the Atlassian Teamwork Graph.</p>
-    <p id="graphCounts" class="counts"></p>
-    <ul id="graphEdges" class="edges"></ul>
-  </section>
+  <div class="grid">
+    <section id="graph">
+      <h2>Teamwork Graph view</h2>
+      <p class="muted">The same release as graph nodes — goal, work, people, decisions — the shape ShipCheck feeds the Atlassian Teamwork Graph.</p>
+      <p id="graphCounts" class="summary-line"></p>
+      <div id="graphNodes"></div>
+      <ul id="graphEdges" class="edges"></ul>
+    </section>
 
-  <section>
-    <h2>🤖 MCP tools</h2>
-    <p class="muted">The same engine is exposed as MCP tools so Rovo agents and other AI tools can ask it directly — <code>GET /mcp/tools</code>.</p>
-    <pre id="mcpTools">Loading…</pre>
-  </section>
+    <section id="mcp">
+      <h2>Rovo agent + MCP tools</h2>
+      <p class="muted">Ask the ShipCheck Release Agent “Can we ship?” or “What is the fastest path to a shippable release?” — the same five actions are exposed as MCP tools. Try one:</p>
+      <div id="mcpTools" class="mcp-cards"></div>
+      <pre id="mcpResult" class="notes" hidden></pre>
+    </section>
+  </div>
 </main>
 
 <footer>
-  <p>ShipCheck · Codegeist 2026 · Apps for Software Teams · Demo data is fictional Jira-like sample data — connect a real Jira site via the Forge app to score live releases.</p>
+  <p>ShipCheck · Codegeist 2026 · Apps for Software Teams · Demo data is fictional Jira-like sample data — install the Forge app to score live Jira releases. One engine, three surfaces: Jira UI, Rovo agent, MCP.</p>
 </footer>
 <script src="app.js"></script>
 </body>

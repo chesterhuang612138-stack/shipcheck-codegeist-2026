@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { scoreRelease, gradeFor, ruleHits } from "../src/readiness.js";
+import { scoreRelease, gradeFor, ruleHits, simulateFixes, scoreConfidence } from "../src/readiness.js";
 import { toTeamworkGraph } from "../src/graph.js";
 import { SCENARIOS, materialise } from "../src/sample-data.js";
 
@@ -338,4 +338,62 @@ test("demo frontend escapes rendered values; server caps invoke body", () => {
   assert.ok(app.includes("esc(b.label)") && app.includes("esc(s.fix)") && app.includes("esc(e.from)"));
   const server = readFileSync(new URL("../demo/server.js", import.meta.url), "utf8");
   assert.ok(server.includes("65_536") && server.includes('"index.html", "app.js", "styles.css"'));
+});
+
+test("confidence band widens on thin data, narrows on complete data", () => {
+  const thin = scoreRelease({ key: "X", name: "x", issues: [issue({ storyPoints: null, dueDate: null })] }, NOW);
+  assert.ok(thin.confidence.confidence < 60, "thin data is low confidence");
+  assert.ok(thin.confidence.bandHigh - thin.confidence.bandLow >= 10, "wide band");
+  const rich = scoreConfidence({ score: 90, counts: { total: 20 }, dataQuality: { withEstimatePct: 100, withDueDatePct: 100, doneWithDocsPct: 100 } });
+  assert.equal(rich.confidence, 100);
+  assert.equal(rich.bandLow, 90);
+  assert.equal(rich.bandHigh, 90);
+});
+
+test("owner load names the bottleneck, unassigned included", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", assignee: "Ada", status: "Blocked", labels: ["blocked"], priority: "High" }),
+    issue({ key: "T-2", assignee: "Ada" }),
+    issue({ key: "T-3", assignee: null }),
+    issue({ key: "T-4", assignee: "Bo", status: "Done" }),
+  ] }, NOW);
+  assert.equal(r.ownerLoad.bottleneck.assignee, "Ada");
+  assert.equal(r.ownerLoad.bottleneck.blocked, 1);
+  assert.ok(r.ownerLoad.owners.some((o) => o.assignee === "(unassigned)"));
+  assert.ok(!r.ownerLoad.owners.some((o) => o.assignee === "Bo"), "done work carries nobody");
+});
+
+test("what-if simulator re-scores chosen fixes exactly, ignores junk", () => {
+  const release = materialise(SCENARIOS["checkout-v24"], NOW);
+  const sim = simulateFixes(release, ["review", "unassigned", "nonsense", "review"], NOW);
+  assert.equal(sim.steps.length, 2, "deduped + unknown rules dropped");
+  assert.ok(sim.projectedScore > sim.startScore);
+  assert.equal(sim.steps[0].gain + sim.steps[1].gain, sim.projectedScore - sim.startScore);
+  const none = simulateFixes(release, [], NOW);
+  assert.equal(none.projectedScore, none.startScore);
+});
+
+test("release notes draft carries verdict, shipped and known issues", () => {
+  const r = scoreRelease(materialise(SCENARIOS["checkout-v24"], NOW), NOW);
+  assert.ok(r.releaseNotes.includes("## Shipped (4)"));
+  assert.ok(r.releaseNotes.includes("CHK-105"), "blocked work is a known issue");
+  assert.ok(r.releaseNotes.includes(`${r.score}/100`));
+  assert.ok(r.releaseNotes.includes("confidence"));
+});
+
+test("manifest wires the release-notes action to a real handler", () => {
+  const manifest = readFileSync(new URL("../forge-app/manifest.yml", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../forge-app/src/index.js", import.meta.url), "utf8");
+  assert.ok(manifest.includes("key: get-release-notes"));
+  assert.ok(manifest.includes("handler: index.getReleaseNotesAction"));
+  assert.ok(index.includes("export async function getReleaseNotesAction"));
+  assert.equal(manifest.split("- get-release-notes").length - 1, 2, "agent + MCP both list it");
+});
+
+test("forge frontend has no undefined identifiers in JSX props", () => {
+  const jsx = readFileSync(new URL("../forge-app/src/frontend.jsx", import.meta.url), "utf8");
+  // Regression: appearance={tone} crashed the panel whenever penalties > 0.
+  assert.ok(!jsx.includes("appearance={tone}"));
+  for (const m of jsx.matchAll(/appearance=\{([a-zA-Z]+)\}/g))
+    assert.ok(jsx.includes(`const ${m[1]}`) || jsx.includes(`let ${m[1]}`), `${m[1]} is defined`);
 });

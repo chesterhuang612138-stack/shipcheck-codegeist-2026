@@ -60,27 +60,33 @@ longer counts as blocked, and custom workflow statuses ("Shipped",
 "Verified") are recognised through Jira's status category.
 
 Every report also carries data-completeness percentages (estimates,
-due dates, docs links) — when estimate coverage is thin, ShipCheck
-says to treat the score as a floor, not a promise, and a release over
-500 issues is flagged as scored on its 500 most recently updated
-issues rather than silently presented as whole.
+due dates, docs links) and a **confidence band** — "27/100, plausibly
+24–30 on this data" — so a score built on thin data reads as a floor,
+not a promise. A release over 500 issues is flagged as scored on its
+500 most recently updated issues rather than silently presented as
+whole. ShipCheck also names **who is carrying the release** (owner
+load per assignee, bottleneck first, unassigned included), offers a
+**what-if simulator** (tick the fixes you will actually do; each is
+re-scored for real), and drafts **Markdown release notes** — shipped
+work, known blocked issues, verdict — ready to paste into Confluence.
 
 ShipCheck lives where the work is: a Jira issue panel, a Jira project
-page, and a Rovo agent that answers "Can we ship this release?" and
-"What's the fastest path to shippable?" from live Jira context, quoting
-exact point gains. The same release is exposed as a Teamwork Graph
-(goal / work / people / decision nodes) and as MCP tools
-(`get_release_readiness`, `list_release_blockers`, `get_fastest_path`,
-`get_teamwork_graph`) that agents can query.
+page, and a Rovo agent that answers "Can we ship this release?",
+"What's the fastest path to shippable?" and "Draft the release notes"
+from live Jira context, quoting exact point gains. The same release is
+exposed as a Teamwork Graph (goal / work / people / decision nodes)
+and as MCP tools (`get_release_readiness`, `list_release_blockers`,
+`get_fastest_path`, `get_teamwork_graph`, `get_release_notes`) that
+agents can query.
 
 ### How we built it
 
 Atlassian Forge app (UI Kit panel + project page, resolvers, Rovo agent
-with four GET actions, `rovo:mcp` module) reading live Jira data via
+with five GET actions, `rovo:mcp` module) reading live Jira data via
 paginated JQL search — as the viewing user first, then as the app,
 read-only scopes only. The scoring engine is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, a standalone
-zero-dependency demo, and a 34-test suite, so the numbers in the video
+zero-dependency demo, and a 40-test suite, so the numbers in the video
 are the numbers the installed app computes. No Atlassian account handy?
 `npm test` and `npm run demo` in the repo run the same engine.
 
@@ -113,8 +119,9 @@ the simulation exists.
 ### What's next for ShipCheck
 
 Score trend over time (is this release getting readier or rotting?),
-per-version comparison, and a Confluence release-notes page generated
-from the same report. Marketplace listing after the hackathon.
+per-version comparison, configurable rule weights per team, and
+publishing the release-notes draft straight to a Confluence page.
+Marketplace listing after the hackathon.
 
 Built with: Atlassian Forge, Jira REST API (JQL), Rovo agent, Teamwork
 Graph model, MCP tools, Node.js.
@@ -124,11 +131,11 @@ Graph model, MCP tools, Node.js.
 The app is built on Atlassian Forge (`forge-app/manifest.yml`) and
 integrates with Jira (live paginated JQL search via `@forge/api`, issue
 panel + project page modules, read-only scopes), Rovo (a `rovo:agent`
-module wired to four real GET actions), MCP (the same actions exposed
+module wired to five real GET actions), MCP (the same actions exposed
 through `rovo:mcp`), and the Teamwork Graph (the release mapped to
 goal/work/people/decision nodes and edges). The deterministic scoring
 engine, fastest-path simulation and dependency analysis are covered by
-34 automated tests. Deployed to production and installed on a live Jira
+40 automated tests. Deployed to production and installed on a live Jira
 Cloud site; judges install from the installation link.
 
 ## Instructions for judges (paste into Devpost "testing instructions")
@@ -146,27 +153,29 @@ Cloud site; judges install from the installation link.
    project page and watch the score, the fastest path, and the root
    blocker change.
 4. Rovo: open the "ShipCheck Release Agent" and ask "Can we ship this
-   release?" or "What is the fastest path to a shippable release?" (add
-   your project key, e.g. "for project ABC").
-5. MCP: the same four tools (`get-release-readiness`,
-   `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`)
+   release?", "What is the fastest path to a shippable release?" or
+   "Draft the release notes" (add your project key, e.g. "for project
+   ABC").
+5. MCP: the same five tools (`get-release-readiness`,
+   `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`,
+   `get-release-notes`)
    are exposed via the app's `rovo:mcp` module; a site admin can enable
    external exposure in Atlassian Administration, then connect an MCP
    client to `https://mcp.atlassian.com/forge/<appId>`.
-6. No Atlassian account handy? `npm test` (34 tests) and `npm run demo`
+6. No Atlassian account handy? `npm test` (40 tests) and `npm run demo`
    in the GitHub repo run the identical engine standalone, including
    the fastest-path simulation and dependency-cycle detection.
 
 ## Bonus prize evidence
 
 - **Best Agents — Rovo/Assignable agents (entered):** `rovo:agent`
-  module wired to four real GET `action` modules; handlers in
+  module wired to five real GET `action` modules; handlers in
   `forge-app/src/index.js` run the engine on live Jira data and return
   quotable summaries, including exact fastest-path point gains and
   dependency-cycle warnings. The agent prompt forbids inventing issues
   or scores and requires flagging demo data.
 - **Best app with Atlassian MCP:** `rovo:mcp` module in
-  `forge-app/manifest.yml` exposes the same four actions as MCP tools.
+  `forge-app/manifest.yml` exposes the same five actions as MCP tools.
 - **Best apps with Teamwork Graph integration:** `src/graph.js` maps any
   release to goal/work/people/decision nodes and
   PART_OF/OWNS/BLOCKED_BY/DEPENDS_ON edges; exposed via the

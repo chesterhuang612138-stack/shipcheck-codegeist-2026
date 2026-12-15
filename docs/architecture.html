@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ShipCheck architecture</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#172b4d;background:#eef1f6;margin:0;padding:36px 44px}
+h1{font-size:32px;margin:0 0 6px;letter-spacing:-.02em}.sub{color:#5e6c84;margin:0 0 28px;font-size:16px}
+.flow{display:grid;grid-template-columns:1fr 56px 1.25fr 56px 1.15fr;align-items:stretch;gap:0}
+.col{display:flex;flex-direction:column;gap:14px}
+.card{background:#fff;border-radius:14px;padding:18px 20px;box-shadow:0 1px 2px rgba(9,30,66,.08),0 8px 24px rgba(9,30,66,.06)}
+.card h2{font-size:17px;margin:0 0 6px}.card p{margin:0;color:#5e6c84;font-size:13.5px;line-height:1.5}
+.card.hero{background:linear-gradient(135deg,#042c66,#0052cc);color:#fff}.card.hero p{color:#c7d8f5}
+.tag{display:inline-block;background:#e3fcef;color:#0b5c36;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-top:10px}
+.arrow{display:grid;place-items:center;font-size:30px;color:#0052cc;font-weight:800}
+.foot{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.foot .card{text-align:center}.foot strong{font-size:22px;display:block}
+</style></head><body>
+<h1>ShipCheck architecture</h1>
+<p class="sub">One deterministic engine, three surfaces — the numbers in the video are the numbers the installed app computes.</p>
+<div class="flow">
+  <div class="col">
+    <div class="card"><h2>Live Jira data</h2><p>Paginated JQL search via Forge <code>@forge/api</code> — as the viewing user first, then as the app. Read-only scopes only: <code>read:jira-work</code>, <code>read:jira-user</code>.</p><span class="tag">500-issue cap, flagged not hidden</span></div>
+    <div class="card"><h2>Honest mapping</h2><p>Status category over status names, blocked-by direction per Atlassian's linking model, label fallbacks for PR state and story points — documented, unit-tested.</p></div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="col">
+    <div class="card hero"><h2>Scoring engine (pure, zero dependencies)</h2><p>9 capped rules · explainable breakdown · fastest-path simulation (real re-score per fix) · dependency graph: root blocker, longest chain, cycle detection · confidence band · owner load · release-notes draft.</p><span class="tag">40 automated tests</span></div>
+    <div class="card"><h2>Identical file everywhere</h2><p>The same <code>readiness.js</code> runs in the Forge app, the standalone demo and the test suite. A sync script + test enforce zero drift.</p></div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="col">
+    <div class="card"><h2>Jira UI</h2><p>Issue panel + project page (UI Kit): verdict, confidence, fastest path, owners, release-notes draft.</p></div>
+    <div class="card"><h2>Rovo agent</h2><p>“Can we ship?” · “Fastest path?” · “Draft the release notes” — five GET actions, quotable exact gains, never invents issues.</p></div>
+    <div class="card"><h2>MCP tools</h2><p>The same five actions via <code>rovo:mcp</code>, plus a Teamwork Graph view (goal / work / people / decision).</p></div>
+  </div>
+</div>
+<div class="foot">
+  <div class="card"><strong>27 → 91</strong><p>Checkout v2.4 fastest path, 5 quoted steps</p></div>
+  <div class="card"><strong>0 writes</strong><p>Read-only scopes; demo data always flagged</p></div>
+  <div class="card"><strong>Every point</strong><p>Traced to the rule and the exact issue behind it</p></div>
+</div>
+</body></html>

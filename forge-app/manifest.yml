@@ -10,7 +10,7 @@
 #      fill in app details (privacy/support URLs are in the repo root),
 #      select Jira under "Installation link", and copy the link.
 # Wiring follows the current Forge docs: rovo:agent + action modules and
-# the rovo:mcp module (the same four actions exposed as MCP tools).
+# the rovo:mcp module (the same five actions exposed as MCP tools).
 # ---------------------------------------------------------------------------
 
 modules:
@@ -56,7 +56,12 @@ modules:
         the summary flags thin estimate coverage, and say when a score
         covers only the 500 most recently updated issues. Only pass a
         jql input when the user supplied that exact JQL themselves;
-        never compose JQL on their behalf.
+        never compose JQL on their behalf. When asked for release
+        notes, call get-release-notes and return its Markdown draft,
+        keeping the readiness verdict and known issues intact. Quote
+        the confidence band when the summary reports low or medium
+        confidence, and name the bottleneck owner when asked who is
+        carrying the release.
       followUpPrompt: >
         Offer the fastest path to shippable, or the root blocker holding
         up the most work, as the next question.
@@ -65,11 +70,13 @@ modules:
         - What is blocking this release?
         - What should we do first before shipping?
         - What is the fastest path to a shippable release?
+        - Draft the release notes for this release
       actions:
         - get-release-readiness
         - list-release-blockers
         - get-fastest-path
         - get-teamwork-graph
+        - get-release-notes
   rovo:mcp:
     - key: shipcheck-mcp
       name: ShipCheck MCP
@@ -78,7 +85,31 @@ modules:
         - list-release-blockers
         - get-fastest-path
         - get-teamwork-graph
+        - get-release-notes
   action:
+    - key: get-release-notes
+      name: Get release notes draft
+      function: notes-action
+      actionVerb: GET
+      description: >
+        Drafts Markdown release notes from the readiness report:
+        shipped work, known blocked issues, verdict and confidence.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: Project key to draft notes for, for example SHIP.
+        version:
+          title: Fix version name
+          type: string
+          required: false
+          description: Optional release/fix-version name to scope the notes.
+        jql:
+          title: JQL query
+          type: string
+          required: false
+          description: Optional raw JQL; overrides projectKey/version when provided.
     - key: get-release-readiness
       name: Get release readiness
       function: readiness-action
@@ -187,6 +218,8 @@ modules:
       handler: index.getFastestPathAction
     - key: graph-action
       handler: index.getTeamworkGraphAction
+    - key: notes-action
+      handler: index.getReleaseNotesAction
 
 resources:
   - key: main

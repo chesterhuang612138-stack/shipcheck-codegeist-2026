@@ -180,6 +180,12 @@ function summarise(report, demo, truncated = false) {
       : "") +
     (truncated
       ? " Note: scored the 500 most recently updated issues; the release has more."
+      : "") +
+    (report.confidence
+      ? ` Confidence ${report.confidence.label} (${report.confidence.confidence}%), plausible range ${report.confidence.bandLow}-${report.confidence.bandHigh}.`
+      : "") +
+    (report.ownerLoad?.bottleneck
+      ? ` Bottleneck owner: ${report.ownerLoad.bottleneck.assignee} (${report.ownerLoad.bottleneck.open} open, ${report.ownerLoad.bottleneck.blocked} blocked).`
       : "")
   );
 }
@@ -228,4 +234,15 @@ export async function getTeamworkGraphAction(payload) {
     const graph = toTeamworkGraph(FALLBACK_RELEASE);
     return { demo: true, error: String(err?.message ?? err), ...graph };
   }
+}
+
+/**
+ * Release-notes draft generated from the same report — shipped work,
+ * known (blocked) issues, and the readiness verdict, as Markdown an
+ * agent can paste into Confluence or a release announcement.
+ */
+export async function getReleaseNotesAction(payload) {
+  const { demo, truncated, summary, score, grade, verdict, releaseNotes, confidence } =
+    await getReleaseReadinessAction(payload);
+  return { demo, truncated, summary, score, grade, verdict, confidence, releaseNotes };
 }
