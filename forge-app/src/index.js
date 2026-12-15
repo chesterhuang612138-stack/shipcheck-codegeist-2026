@@ -9,7 +9,7 @@ const FIELDS =
   "summary,issuetype,status,priority,assignee,updated,labels,duedate,issuelinks,customfield_10016";
 
 /** One paginated JQL search (cursor-based /search/jql, up to 500 issues). */
-async function searchJql(client, jql) {
+async function searchJql(client, jql, fields = FIELDS) {
   const issues = [];
   let nextPageToken;
   for (let page = 0; page < 5; page++) {
@@ -20,10 +20,17 @@ async function searchJql(client, jql) {
     // too. Interpolate raw values, one parameter at a time.
     const res = await client.requestJira(
       nextPageToken
-        ? route`/rest/api/3/search/jql?jql=${jql}&fields=${FIELDS}&maxResults=100&nextPageToken=${nextPageToken}`
-        : route`/rest/api/3/search/jql?jql=${jql}&fields=${FIELDS}&maxResults=100`,
+        ? route`/rest/api/3/search/jql?jql=${jql}&fields=${fields}&maxResults=100&nextPageToken=${nextPageToken}`
+        : route`/rest/api/3/search/jql?jql=${jql}&fields=${fields}&maxResults=100`,
     );
-    if (!res.ok) throw new Error(`Jira search failed: ${res.status}`);
+    if (!res.ok) {
+      // customfield_10016 (Story Points) does not exist on every site;
+      // if Jira rejects the field list, retry once without it rather
+      // than failing the whole score (points:<n> labels still work).
+      if (res.status === 400 && fields.includes("customfield_10016") && page === 0)
+        return searchJql(client, jql, fields.replace(",customfield_10016", ""));
+      throw new Error(`Jira search failed: ${res.status}`);
+    }
     const data = await res.json();
     issues.push(...(data.issues ?? []).map(toShipCheckIssue));
     if (data.isLast || !data.nextPageToken) break;
