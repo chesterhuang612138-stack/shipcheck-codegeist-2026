@@ -122,3 +122,67 @@ test("LICENSE file exists and is MIT", () => {
   const license = readFileSync(new URL("../LICENSE", import.meta.url), "utf8");
   assert.ok(license.startsWith("MIT License"));
 });
+
+test("statusCategory done counts as done whatever the status is called", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [issue({ status: "Shipped", statusCategory: "done", assignee: null })] }, NOW);
+  assert.equal(r.counts.done, 1);
+  assert.equal(r.breakdown.find((b) => b.id === "unassigned").penalty, 0);
+});
+
+test("a blocker link to a Done issue no longer blocks", () => {
+  const issues = [
+    issue({ key: "T-1", status: "In Progress", blockedBy: ["T-2"] }),
+    issue({ key: "T-2", status: "Done" }),
+  ];
+  const r = scoreRelease({ key: "X", name: "x", issues }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "blocked").penalty, 0);
+  // ...but a link to an issue outside the release still counts.
+  const ext = scoreRelease({ key: "X", name: "x", issues: [issue({ blockedBy: ["EXT-9"] })] }, NOW);
+  assert.equal(ext.breakdown.find((b) => b.id === "blocked").penalty, 12);
+});
+
+test("dependency analysis finds root blockers and unblock order", () => {
+  const r = scoreRelease(materialise(SCENARIOS["checkout-v24"], NOW), NOW);
+  assert.equal(r.dependencies.rootBlockers[0].key, "CHK-108");
+  assert.deepEqual(r.dependencies.longestChain.chain, ["CHK-105", "CHK-108"]);
+  assert.deepEqual(r.dependencies.unblockOrder, ["CHK-108", "CHK-105"]);
+  assert.equal(r.dependencies.cycles.length, 0);
+});
+
+test("dependency analysis detects a blocking cycle", () => {
+  const r = scoreRelease(materialise(SCENARIOS["blocked-release"], NOW), NOW);
+  assert.equal(r.dependencies.cycles.length, 1);
+  assert.deepEqual([...r.dependencies.cycles[0]].sort(), ["STK-1", "STK-2", "STK-3"]);
+  assert.equal(r.dependencies.longestChain.length, 3);
+});
+
+test("fastest path simulates real re-scores up to a shippable grade", () => {
+  const r = scoreRelease(materialise(SCENARIOS["checkout-v24"], NOW), NOW);
+  const fp = r.fastestPath;
+  assert.equal(fp.startScore, r.score);
+  assert.ok(fp.steps.length >= 2 && fp.steps.length <= 9);
+  assert.ok(fp.reachesTarget, `projected ${fp.projectedScore}`);
+  assert.ok(fp.projectedScore >= 90);
+  // Steps are monotonic and gains add up to the projection.
+  let prev = fp.startScore;
+  for (const s of fp.steps) {
+    assert.equal(s.scoreAfter, prev + s.gain);
+    prev = s.scoreAfter;
+  }
+  assert.equal(prev, fp.projectedScore);
+  assert.equal(fp.pointsToNextGrade, 60 - r.score);
+});
+
+test("fastest path is empty for an already-shippable release", () => {
+  const r = scoreRelease(materialise(SCENARIOS["clean-release"], NOW), NOW);
+  assert.equal(r.fastestPath.steps.length, 0);
+  assert.equal(r.fastestPath.pointsToNextGrade, 0);
+});
+
+test("manifest wires the fastest-path action to a real handler", () => {
+  const manifest = readFileSync(new URL("../forge-app/manifest.yml", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../forge-app/src/index.js", import.meta.url), "utf8");
+  assert.ok(manifest.includes("key: get-fastest-path"), "action declared");
+  assert.ok(manifest.includes("handler: index.getFastestPathAction"), "handler in manifest");
+  assert.ok(index.includes("export async function getFastestPathAction"), "handler exported");
+});

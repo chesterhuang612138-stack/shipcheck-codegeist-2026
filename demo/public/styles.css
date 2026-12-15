@@ -35,3 +35,6 @@ th { color: #5e6c84; font-size: 12px; text-transform: uppercase; }
 pre { background: #f4f5f7; padding: 12px; border-radius: 8px; overflow: auto; }
 code { background: #f4f5f7; padding: 1px 5px; border-radius: 4px; }
 footer { max-width: 960px; margin: 0 auto; padding: 0 16px 32px; color: #5e6c84; font-size: 13px; }
+
+.alerts { display: flex; flex-direction: column; gap: 8px; }
+.alert { background: #ffebe6; border-left: 4px solid #de350b; padding: 10px 12px; border-radius: 4px; font-size: 14px; line-height: 1.45; }

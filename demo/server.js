@@ -33,6 +33,11 @@ const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { scenario: { type: "string", enum: Object.keys(SCENARIOS) } } },
   },
   {
+    name: "get_fastest_path",
+    description: "Simulate fixing one problem at a time and return the fastest path to a shippable score, each step with its exact point gain, plus root blockers and dependency cycles.",
+    inputSchema: { type: "object", properties: { scenario: { type: "string", enum: Object.keys(SCENARIOS) } } },
+  },
+  {
     name: "get_teamwork_graph",
     description: "Return the release as Teamwork Graph nodes (goal/work/people/decision) and edges (PART_OF/OWNS/BLOCKED_BY/DEPENDS_ON).",
     inputSchema: { type: "object", properties: { scenario: { type: "string", enum: Object.keys(SCENARIOS) } } },
@@ -74,6 +79,10 @@ const server = http.createServer(async (req, res) => {
       if (tool === "list_release_blockers") {
         const r = scoreRelease(release);
         return json(res, 200, { tool, result: { blockers: r.topBlockers, actions: r.actions } });
+      }
+      if (tool === "get_fastest_path") {
+        const r = scoreRelease(release);
+        return json(res, 200, { tool, result: { score: r.score, grade: r.grade, fastestPath: r.fastestPath, dependencies: r.dependencies } });
       }
       if (tool === "get_teamwork_graph") return json(res, 200, { tool, result: toTeamworkGraph(release) });
       return json(res, 404, { error: `unknown tool: ${tool}` });

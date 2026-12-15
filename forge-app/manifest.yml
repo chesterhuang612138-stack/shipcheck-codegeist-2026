@@ -31,7 +31,8 @@ modules:
   rovo:agent:
     - key: shipcheck-agent
       name: ShipCheck Release Agent
-      description: Ask whether a release can ship, what is blocking it, and what to do first — answered from live Jira context.
+      description: Ask whether a release can ship, what is blocking it, and what to do
+        first — answered from live Jira context.
       prompt: |
         You are ShipCheck, a release-readiness assistant for software teams.
         When asked "can we ship?", call the get-release-readiness action and
@@ -42,14 +43,19 @@ modules:
         work connects. Never invent issues, scores, or dates that are not in
         the action results. If the result is flagged as demo data, say so.
         If the release has blocked or overdue work, say so plainly and do
-        not recommend shipping.
+        not recommend shipping. When asked how to get shippable fastest,
+        call get-fastest-path and quote each step with its exact point
+        gain and projected score. If the result reports a dependency
+        cycle or a root blocker, name it — that is the real bottleneck.
       conversationStarters:
         - Can we ship this release?
         - What is blocking this release?
         - What should we do first before shipping?
+        - What is the fastest path to a shippable release?
       actions:
         - get-release-readiness
         - list-release-blockers
+        - get-fastest-path
         - get-teamwork-graph
   rovo:mcp:
     - key: shipcheck-mcp
@@ -57,24 +63,23 @@ modules:
       tools:
         - get-release-readiness
         - list-release-blockers
+        - get-fastest-path
         - get-teamwork-graph
   action:
     - key: get-release-readiness
       name: Get release readiness
-      function: getReleaseReadinessAction
+      function: readiness-action
       actionVerb: GET
       description: >
-        Scores a Jira release from 0 to 100 with a fully explained breakdown
-        (blocked, overdue, review backlog, high-priority open, unassigned,
-        stale, open PRs, missing docs, unestimated work), a grade and
-        verdict, and an impact-sorted action list with issue keys. Use this
-        to answer "can we ship?".
+        Scores a Jira release 0-100 with explained breakdown, grade,
+        verdict and impact-sorted actions. Use to answer can we ship.
       inputs:
         projectKey:
           title: Jira project key
           type: string
           required: false
-          description: Project key to score, for example SHIP. Omit to score flagged demo data.
+          description: Project key to score, for example SHIP. Omit to score flagged demo
+            data.
         version:
           title: Fix version name
           type: string
@@ -87,7 +92,7 @@ modules:
           description: Optional raw JQL; overrides projectKey/version when provided.
     - key: list-release-blockers
       name: List release blockers
-      function: listReleaseBlockersAction
+      function: blockers-action
       actionVerb: GET
       description: >
         Lists the blocked issues, overdue work, and highest-impact actions
@@ -97,7 +102,8 @@ modules:
           title: Jira project key
           type: string
           required: false
-          description: Project key to inspect, for example SHIP. Omit to inspect flagged demo data.
+          description: Project key to inspect, for example SHIP. Omit to inspect flagged
+            demo data.
         version:
           title: Fix version name
           type: string
@@ -108,14 +114,39 @@ modules:
           type: string
           required: false
           description: Optional raw JQL; overrides projectKey/version when provided.
+    - key: get-fastest-path
+      name: Get fastest path to ship
+      function: fastest-path-action
+      actionVerb: GET
+      description: >
+        Simulates fixing one problem at a time and returns the fastest
+        path to a shippable score, each step with its exact point gain
+        and projected score, plus root blockers and dependency cycles.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: Project key to score, for example SHIP. Omit to score flagged demo
+            data.
+        version:
+          title: Fix version name
+          type: string
+          required: false
+          description: Optional release/fix-version name to scope the score to one release.
+        jql:
+          title: JQL query
+          type: string
+          required: false
+          description: Optional raw JQL; overrides projectKey/version when provided.
     - key: get-teamwork-graph
       name: Get teamwork graph
-      function: getTeamworkGraphAction
+      function: graph-action
       actionVerb: GET
       description: >
         Returns the release as Teamwork Graph nodes (goal, work, people,
-        decision) and edges (PART_OF, OWNS, BLOCKED_BY, DEPENDS_ON), so an
-        agent can answer who owns what and what blocks what.
+        decision) and edges (PART_OF, OWNS, BLOCKED_BY, DEPENDS_ON), so an agent
+        can answer who owns what and what blocks what.
       inputs:
         projectKey:
           title: Jira project key
@@ -135,11 +166,13 @@ modules:
   function:
     - key: resolver
       handler: index.handler
-    - key: getReleaseReadinessAction
+    - key: readiness-action
       handler: index.getReleaseReadinessAction
-    - key: listReleaseBlockersAction
+    - key: blockers-action
       handler: index.listReleaseBlockersAction
-    - key: getTeamworkGraphAction
+    - key: fastest-path-action
+      handler: index.getFastestPathAction
+    - key: graph-action
       handler: index.getTeamworkGraphAction
 
 resources:
@@ -159,5 +192,9 @@ permissions:
 
 app:
   runtime:
-    name: nodejs20.x
-  id: ari:cloud:ecosystem::app/REPLACE-ME-RUN-forge-register
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/f8dd5786-669a-4a4d-b776-b1e77daa4ddb
+  rovo:
+    tag: shipchk
+    description: Release readiness score, blockers and fastest path to ship for Jira
+    keywords: [release, readiness, blockers, ship]

@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from "react";
 import ForgeReconciler, {
+  Badge,
   Box,
   Button,
   Heading,
+  Inline,
   Lozenge,
+  ProgressBar,
   Section,
+  SectionMessage,
   Stack,
   Text,
   useProductContext,
@@ -16,79 +20,155 @@ import { invoke } from "@forge/bridge";
  * on the Jira project page; both render this same component.
  * Data comes from the `getReadiness` resolver (live Jira via JQL), never
  * from hardcoded values — except the flagged demo fallback (see index.js).
+ *
+ * Layout, top to bottom, mirrors how a release lead reads it:
+ * verdict banner -> score bar -> fastest path to shippable -> top
+ * actions -> where the points went -> dependency warnings.
  */
 const App = () => {
   const context = useProductContext();
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const projectKey =
     context?.extension?.project?.key ?? context?.extension?.issue?.key?.split("-")[0];
   const version = context?.extension?.issue?.fields?.fixVersions?.[0]?.name;
 
-  useEffect(() => {
+  const load = () => {
+    setRefreshing(true);
     invoke("getReadiness", { projectKey, version })
       .then(setReport)
-      .catch((e) => setError(String(e?.message ?? e)));
-  }, [projectKey, version]);
+      .catch((e) => setError(String(e?.message ?? e)))
+      .finally(() => setRefreshing(false));
+  };
 
-  if (error) return <Text>ShipCheck could not load: {error}</Text>;
+  useEffect(load, [projectKey, version]);
+
+  if (error)
+    return (
+      <SectionMessage appearance="error" title="ShipCheck could not load">
+        <Text>{error}</Text>
+      </SectionMessage>
+    );
   if (!report) return <Text>Scoring release readiness…</Text>;
 
   const tone =
     report.color === "green" ? "success" : report.color === "amber" ? "inprogress" : "removed";
+  const banner =
+    report.color === "green" ? "success" : report.color === "amber" ? "warning" : "error";
+  const fp = report.fastestPath;
+  const deps = report.dependencies;
+  const penalties = report.breakdown.filter((b) => b.penalty > 0);
+  const maxPenalty = Math.max(24, ...penalties.map((b) => b.penalty));
 
   return (
     <Stack space="space.200">
-      <Section>
-        <Heading size="medium">
-          {report.score}/100 — {report.verdict}
-        </Heading>
+      <SectionMessage
+        appearance={banner}
+        title={`${report.score}/100 — Grade ${report.grade}: ${report.verdict}`}
+      >
         <Text>
-          {report.releaseName} · {report.counts.done} of {report.counts.total} done ·{" "}
-          {report.counts.blocked} blocked
+          {report.releaseName} · {report.counts.done} of {report.counts.total} done (
+          {report.donePct}%) · {report.counts.open} open · {report.counts.blocked} blocked
+          {fp?.pointsToNextGrade > 0
+            ? ` · ${fp.pointsToNextGrade} pts to the next grade (${fp.nextGradeAt}+)`
+            : ""}
         </Text>
-        <Box>
-          <Lozenge appearance={tone}>Grade {report.grade}</Lozenge>
-        </Box>
-        {report.demo && (
+      </SectionMessage>
+
+      <ProgressBar value={report.score / 100} ariaLabel={`Readiness score ${report.score} of 100`} />
+
+      {report.demo && (
+        <SectionMessage appearance="information" title="Demo data">
           <Text>
-            Demo data — install on a project with real Jira issues to score live work.
+            Jira returned no issues for this scope, so this is flagged sample data. Add real
+            issues to the project and re-score to see live numbers.
           </Text>
-        )}
-      </Section>
+        </SectionMessage>
+      )}
+
+      {deps?.cycles?.length > 0 && (
+        <SectionMessage appearance="error" title="Dependency cycle — this work can never start">
+          <Text>
+            {deps.cycles.map((c) => c.join(" → ")).join(" · ")}. Break the loop: descope or
+            re-sequence one link.
+          </Text>
+        </SectionMessage>
+      )}
+      {deps?.rootBlockers?.length > 0 && (
+        <Text>
+          Root blocker: {deps.rootBlockers[0].key} ({deps.rootBlockers[0].summary}) holds up{" "}
+          {deps.rootBlockers[0].transitiveDependents} issue(s). Unblock order:{" "}
+          {deps.unblockOrder.join(" → ")}.
+        </Text>
+      )}
+
+      {fp?.steps?.length > 0 && (
+        <Section>
+          <Heading size="small">Fastest path to shippable ({fp.target}+)</Heading>
+          <Stack space="space.100">
+            {fp.steps.map((s, idx) => (
+              <Inline key={s.rule} space="space.100" alignBlock="center">
+                <Badge appearance="primary">{idx + 1}</Badge>
+                <Text>
+                  {s.fix} ({s.keys.join(", ")}) — +{s.gain} pts → {s.scoreAfter}/100, grade{" "}
+                  {s.gradeAfter}
+                </Text>
+              </Inline>
+            ))}
+          </Stack>
+          <Text>
+            Simulated by re-scoring after each fix, caps and knock-on effects included — not
+            penalty arithmetic.
+          </Text>
+        </Section>
+      )}
 
       <Section>
         <Heading size="small">Do this before shipping</Heading>
         {report.actions.length === 0 ? (
-          <Text>Nothing blocking — clear to ship. 🎉</Text>
+          <Text>Nothing blocking — clear to ship.</Text>
         ) : (
-          report.actions.slice(0, 3).map((a) => (
-            <Box key={a.rule}>
-              <Text>
-                −{a.penalty} pts · {a.label}: {a.action} ({a.keys.join(", ")})
-              </Text>
-            </Box>
-          ))
+          <Stack space="space.100">
+            {report.actions.slice(0, 5).map((a) => (
+              <Box key={a.rule}>
+                <Inline space="space.100" alignBlock="center">
+                  <Lozenge appearance="removed">−{a.penalty} pts</Lozenge>
+                  <Text>
+                    {a.label}: {a.action} ({a.keys.join(", ")})
+                  </Text>
+                </Inline>
+              </Box>
+            ))}
+          </Stack>
         )}
       </Section>
 
       <Section>
         <Heading size="small">Where the points went</Heading>
-        {report.breakdown
-          .filter((b) => b.penalty > 0)
-          .map((b) => (
-            <Text key={b.id}>
-              −{b.penalty} · {b.label} ({b.count} issue{b.count === 1 ? "" : "s"})
-            </Text>
+        <Stack space="space.100">
+          {penalties.map((b) => (
+            <Box key={b.id}>
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge appearance={tone}>−{b.penalty}</Lozenge>
+                <Text>
+                  {b.label} ({b.count} issue{b.count === 1 ? "" : "s"}):{" "}
+                  {b.issues.map((i) => i.key).join(", ")}
+                </Text>
+              </Inline>
+              <ProgressBar
+                value={b.penalty / maxPenalty}
+                ariaLabel={`${b.label} costs ${b.penalty} points`}
+              />
+            </Box>
           ))}
-        <Button
-          appearance="primary"
-          onClick={() => invoke("getReadiness", { projectKey, version }).then(setReport)}
-        >
-          Re-score now
-        </Button>
+        </Stack>
       </Section>
+
+      <Button appearance="primary" onClick={load}>
+        {refreshing ? "Re-scoring…" : "Re-score now"}
+      </Button>
     </Stack>
   );
 };

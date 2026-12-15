@@ -43,6 +43,23 @@ function renderBreakdown(r) {
     </div>`).join("");
 }
 
+function renderFastestPath(r) {
+  const fp = r.fastestPath;
+  $("#fastestPath").innerHTML = fp.steps.map((s) =>
+    `<li><strong>${s.fix}</strong> — +${s.gain} pts → ${s.scoreAfter}/100 (grade ${s.gradeAfter})<br><span class="muted">${s.keys.join(", ")}</span></li>`).join("");
+  $("#pathSummary").textContent = fp.steps.length
+    ? `${fp.steps.length} step${fp.steps.length === 1 ? "" : "s"}: ${fp.startScore} → ${fp.projectedScore}/100${fp.reachesTarget ? " — shippable" : ""}`
+    : "Already shippable — no fixes needed.";
+  const deps = r.dependencies;
+  const alerts = [];
+  for (const c of deps.cycles) alerts.push(`⚠️ Dependency cycle: ${c.join(" → ")} — this work can never start until someone breaks the loop.`);
+  if (deps.rootBlockers.length) {
+    const root = deps.rootBlockers[0];
+    alerts.push(`Root blocker: ${root.key} (${root.summary}) holds up ${root.transitiveDependents} issue(s). Unblock order: ${deps.unblockOrder.join(" → ")}.`);
+  }
+  $("#depAlerts").innerHTML = alerts.map((a) => `<span class="alert">${a}</span>`).join("");
+}
+
 function renderIssues() {
   const rows = current.issues.filter((i) => {
     if (current.filter === "open") return !["Done", "Closed", "Resolved"].includes(i.status);
@@ -67,6 +84,7 @@ async function load() {
   current.issues = release.issues;
   renderScore(report);
   renderActions(report);
+  renderFastestPath(report);
   renderBreakdown(report);
   renderIssues();
   $("#graphCounts").textContent = Object.entries(graph.counts).map(([k, v]) => `${v} ${k}`).join(" · ") +

@@ -38,6 +38,9 @@ function toShipCheckIssue(j) {
     summary: f.summary ?? j.key,
     type: f.issuetype?.name ?? "Task",
     status: f.status?.name ?? "To Do",
+    // Custom workflow statuses ("Shipped", "Verified") are done when
+    // their category says so — the engine trusts this over the name.
+    statusCategory: f.status?.statusCategory?.key ?? null,
     priority: f.priority?.name ?? "Medium",
     assignee: f.assignee?.displayName ?? null,
     updatedAt: f.updated ?? null,
@@ -53,26 +56,67 @@ function toShipCheckIssue(j) {
   };
 }
 
-async function fetchIssues(jql) {
-  const res = await api
-    .asApp()
-    .requestJira(
-      route`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=summary,issuetype,status,priority,assignee,updated,labels,duedate,issuelinks,customfield_10016&maxResults=100`,
+const FIELDS =
+  "summary,issuetype,status,priority,assignee,updated,labels,duedate,issuelinks,customfield_10016";
+
+/** One paginated JQL search (cursor-based /search/jql, up to 500 issues). */
+async function searchJql(client, jql) {
+  const issues = [];
+  let nextPageToken;
+  for (let page = 0; page < 5; page++) {
+    const token = nextPageToken ? `&nextPageToken=${encodeURIComponent(nextPageToken)}` : "";
+    const res = await client.requestJira(
+      route`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=${FIELDS}&maxResults=100${token}`,
     );
-  if (!res.ok) throw new Error(`Jira search failed: ${res.status}`);
-  const data = await res.json();
-  return (data.issues ?? []).map(toShipCheckIssue);
+    if (!res.ok) throw new Error(`Jira search failed: ${res.status}`);
+    const data = await res.json();
+    issues.push(...(data.issues ?? []).map(toShipCheckIssue));
+    if (data.isLast || !data.nextPageToken) break;
+    nextPageToken = data.nextPageToken;
+  }
+  return issues;
+}
+
+/**
+ * Fetch as the viewing user first (panel/project page: respects their
+ * project permissions), then as the app (Rovo actions may have no user
+ * context, and the app identity sees what it was granted). Whichever
+ * identity returns real issues wins; errors from one never mask the
+ * other. Both empty -> caller falls back to flagged demo data.
+ */
+async function fetchIssues(jql) {
+  let lastError = null;
+  for (const client of [api.asUser(), api.asApp()]) {
+    try {
+      const issues = await searchJql(client, jql);
+      if (issues.length > 0) return issues;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (lastError) throw lastError;
+  return [];
+}
+
+/** Build JQL from structured inputs — never interpolate raw user text. */
+function buildJql(payload) {
+  if (payload?.jql) return payload.jql;
+  if (!payload?.projectKey) return null;
+  const projectKey = String(payload.projectKey).trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]*$/.test(projectKey))
+    throw new Error(`Invalid Jira project key: ${payload.projectKey}`);
+  let jql = `project = ${projectKey}`;
+  if (payload.version) {
+    const version = String(payload.version).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    jql += ` AND fixVersion = "${version}"`;
+  }
+  return `${jql} ORDER BY updated DESC`;
 }
 
 async function loadRelease(payload) {
   if (payload?.useSample || (!payload?.jql && !payload?.projectKey))
     return { release: FALLBACK_RELEASE, demo: true };
-  let jql = payload?.jql;
-  if (!jql && payload?.projectKey) {
-    jql = `project = ${payload.projectKey}`;
-    if (payload.version) jql += ` AND fixVersion = "${payload.version}"`;
-    jql += " ORDER BY updated DESC";
-  }
+  const jql = buildJql(payload);
   if (!jql) throw new Error("getReadiness needs jql, or projectKey (+ version)");
   const issues = await fetchIssues(jql);
   if (issues.length === 0) return { release: FALLBACK_RELEASE, demo: true };
@@ -124,12 +168,27 @@ function summarise(report, demo) {
     .slice(0, 3)
     .map((a) => `${a.label} (-${a.penalty} pts: ${a.keys.join(", ")})`)
     .join("; ");
+  const fp = report.fastestPath;
+  const path =
+    fp && fp.steps.length
+      ? ` Fastest path to ${fp.target}+: ${fp.steps
+          .map((s) => `${s.fix} (+${s.gain} -> ${s.scoreAfter})`)
+          .join("; ")}.`
+      : "";
+  const deps = report.dependencies;
+  const depNote = deps?.cycles?.length
+    ? ` Warning: dependency cycle ${deps.cycles[0].join(" -> ")} — that work can never start until someone breaks the loop.`
+    : deps?.rootBlockers?.length
+      ? ` Root blocker: ${deps.rootBlockers[0].key} holds up ${deps.rootBlockers[0].transitiveDependents} issue(s).`
+      : "";
   return (
     `${demo ? "[Demo data] " : ""}${report.releaseName}: ${report.score}/100 ` +
     `(grade ${report.grade}) — ${report.verdict}. ` +
     `${report.counts.done} of ${report.counts.total} done, ` +
     `${report.counts.blocked} blocked.` +
-    (top ? ` Top actions: ${top}.` : " Nothing blocking — clear to ship.")
+    (top ? ` Top actions: ${top}.` : " Nothing blocking — clear to ship.") +
+    path +
+    depNote
   );
 }
 
@@ -145,9 +204,20 @@ export async function getReleaseReadinessAction(payload) {
 }
 
 export async function listReleaseBlockersAction(payload) {
-  const { demo, summary, topBlockers, actions, score, verdict } =
+  const { demo, summary, topBlockers, actions, score, verdict, dependencies } =
     await getReleaseReadinessAction(payload);
-  return { demo, summary, score, verdict, blockers: topBlockers, actions };
+  return { demo, summary, score, verdict, blockers: topBlockers, actions, dependencies };
+}
+
+/**
+ * The simulated fastest path to a shippable grade: each step is a real
+ * re-score after applying that fix, so an agent can quote exact point
+ * gains ("clear the review queue: +10, score 65 -> 75, grade C -> B").
+ */
+export async function getFastestPathAction(payload) {
+  const { demo, summary, score, grade, verdict, fastestPath, dependencies } =
+    await getReleaseReadinessAction(payload);
+  return { demo, summary, score, grade, verdict, fastestPath, dependencies };
 }
 
 export async function getTeamworkGraphAction(payload) {

@@ -1,8 +1,12 @@
 # Codegeist 2026 — Devpost submission draft (ShipCheck)
 
-> **Status: READY TO SUBMIT once the three links below are filled in.**
-> Code, tests, screenshots and video are done; the remaining steps are
-> account logins only Chester can click (Atlassian, YouTube, Devpost).
+> **Status: SUBMITTED 2026-12-15** —
+> https://devpost.com/software/shipcheck-release-readiness-for-jira-eum2ob
+> (Submitted 5/5, editable until 22 Dec 2026 15:00 EST). Forge app
+> deployed to production, installed on chesterhuang612138.atlassian.net,
+> installation link + App ID in the submission. This file now holds the
+> current Devpost copy; update Devpost from here after each improvement
+> round.
 > Official page: https://codegeist2026.devpost.com/
 > Deadline: **Tuesday 22 December 2026, 12:00 PM PT = 3:00 PM ET**
 > (verified 2026-12-06, see VERIFICATION.md).
@@ -15,38 +19,111 @@
 - **Bonus prizes entered:** Best Agents — Rovo/Assignable agents; Best app
   with Atlassian MCP; Best apps with Teamwork Graph integration.
   (Marketplace bonus: NOT entered — see README.)
-- **Demo video (public YouTube, < 5 min):** [paste YouTube link — file is `demo-video.mp4`, 86 seconds, ready to upload]
-- **Installation link:** [paste Forge installation link — production deploy + developer-console Sharing, see checklist]
+- **Demo video (public YouTube, < 5 min):** https://youtu.be/v5OLPyIFDnQ (86 seconds)
+- **Installation link:** in the Devpost submission (Sharing with anyone, Jira). App ID `f8dd5786-669a-4a4d-b776-b1e77daa4ddb`.
 - **GitHub repo:** https://github.com/chesterhuang612138-stack/shipcheck-codegeist-2026
 
 ## Project description (Devpost "About" text)
 
-ShipCheck answers the question every release meeting asks — "Can we ship?" —
-with one score and the proof behind it. It reads a Jira release (issues,
-statuses, priorities, assignees, due dates, PR state, docs links) and computes
-a 0–100 readiness score: blocked work −12, overdue −6, review backlog −5,
-high-priority open −4, unassigned −3, stale −3, open PRs −2, missing docs −2,
-no estimate −1, each rule capped so no single pattern can zero the score.
-The result is a grade (A/B/C/D), a verdict, and an action list sorted by
-impact, so a team lead knows exactly what to fix first.
+### Inspiration
 
-It lives where the work is: a Jira issue panel, a Jira project page, and a
-Rovo agent that answers "Can we ship this release?" from live Jira context.
-The same release is exposed as a Teamwork Graph (goal / work / people /
-decision nodes) and as MCP tools (`get_release_readiness`,
-`list_release_blockers`, `get_teamwork_graph`) that agents can query.
+Every release meeting asks the same question — "Can we ship?" — and
+nobody can answer it without digging through Jira for an hour: which
+issues are blocked, what's overdue, what's stuck in review, what has no
+owner. The answer usually ends up a vibe. We wanted arithmetic.
 
-Built with: Atlassian Forge, Jira REST API (JQL), Rovo agent, Teamwork Graph
-model, MCP-style tools, Node.js (zero-dependency demo + scoring engine).
+### What it does
+
+ShipCheck reads a Jira release (issues, statuses, priorities, assignees,
+due dates, PR state, docs links, blocked-by links) and computes a 0–100
+readiness score: blocked work −12, overdue −6, review backlog −5,
+high-priority open −4, unassigned −3, stale −3, open PRs −2, missing
+docs −2, no estimate −1, each rule capped so no single pattern can zero
+the score. The result is a grade (A/B/C/D), a verdict, and an action
+list sorted by impact — every point lost traced to the exact issue
+behind it.
+
+Then it answers the follow-up question — "what do we fix first?" — with
+a **fastest path to shippable**: ShipCheck simulates fixing one problem
+at a time, re-scoring the release after each simulated fix, and picks
+the order that buys the most points first. Because each step is a real
+re-score, caps and knock-on effects are exact: finishing high-priority
+work also clears its blocked and overdue penalties, and creates
+missing-docs debt — the simulation shows both. A messy release scoring
+27/100 reaches 91 in five quoted steps, each with its point gain.
+
+It also reads the blocked-by links as a graph: the **root blocker**
+holding up the most other work, the longest blocking chain, the order
+to unblock in, and **dependency cycles** — work that can never start
+until someone breaks the loop. A blocker link to a finished issue no
+longer counts as blocked, and custom workflow statuses ("Shipped",
+"Verified") are recognised through Jira's status category.
+
+ShipCheck lives where the work is: a Jira issue panel, a Jira project
+page, and a Rovo agent that answers "Can we ship this release?" and
+"What's the fastest path to shippable?" from live Jira context, quoting
+exact point gains. The same release is exposed as a Teamwork Graph
+(goal / work / people / decision nodes) and as MCP tools
+(`get_release_readiness`, `list_release_blockers`, `get_fastest_path`,
+`get_teamwork_graph`) that agents can query.
+
+### How we built it
+
+Atlassian Forge app (UI Kit panel + project page, resolvers, Rovo agent
+with four GET actions, `rovo:mcp` module) reading live Jira data via
+paginated JQL search — as the viewing user first, then as the app,
+read-only scopes only. The scoring engine is pure, deterministic and
+dependency-free; the identical file runs in the Forge app, a standalone
+zero-dependency demo, and a 21-test suite, so the numbers in the video
+are the numbers the installed app computes. No Atlassian account handy?
+`npm test` and `npm run demo` in the repo run the same engine.
+
+### Challenges we ran into
+
+Jira issues don't carry Bitbucket PR state, story-point field IDs vary
+per site, and every team names its Done status differently. We mapped
+PR state from labels, accepted a `points:<n>` label fallback, and
+trusted Jira's status category over status names — and documented each
+mapping honestly in the code instead of pretending the data is cleaner
+than it is. If Jira returns no issues, the panel shows clearly flagged
+sample data rather than a blank screen; it never pretends sample data
+is live.
+
+### Accomplishments that we're proud of
+
+An explainable score a team lead can argue with productively: every
+point names its rule and its issues. A fastest-path simulation that is
+exact rather than penalty arithmetic. Cycle detection that catches the
+release that can literally never start. And one engine, three surfaces
+(Jira UI, Rovo agent, MCP), zero drift between them.
+
+### What we learned
+
+Caps matter: without them one bad pattern zeroes the score and teams
+stop trusting it. Knock-on effects matter more: the cheapest fix on
+paper is often not the cheapest after re-scoring, which is exactly why
+the simulation exists.
+
+### What's next for ShipCheck
+
+Score trend over time (is this release getting readier or rotting?),
+per-version comparison, and a Confluence release-notes page generated
+from the same report. Marketplace listing after the hackathon.
+
+Built with: Atlassian Forge, Jira REST API (JQL), Rovo agent, Teamwork
+Graph model, MCP tools, Node.js.
 
 ## How it meets the technology requirement (Devpost "technology" field)
 
-The app is built on Atlassian Forge (`forge-app/manifest.yml`) and integrates
-with Jira (live JQL search via `@forge/api`, issue panel + project page
-modules), Rovo (a `rovo:agent` module with a release-readiness prompt), and
-the Teamwork Graph (the release is mapped to graph nodes/edges and exposed
-through a `getTeamworkGraph` resolver). The scoring engine is deterministic
-and dependency-free, covered by 14 automated tests.
+The app is built on Atlassian Forge (`forge-app/manifest.yml`) and
+integrates with Jira (live paginated JQL search via `@forge/api`, issue
+panel + project page modules, read-only scopes), Rovo (a `rovo:agent`
+module wired to four real GET actions), MCP (the same actions exposed
+through `rovo:mcp`), and the Teamwork Graph (the release mapped to
+goal/work/people/decision nodes and edges). The deterministic scoring
+engine, fastest-path simulation and dependency analysis are covered by
+21 automated tests. Deployed to production and installed on a live Jira
+Cloud site; judges install from the installation link.
 
 ## Instructions for judges (paste into Devpost "testing instructions")
 
@@ -57,34 +134,39 @@ and dependency-free, covered by 14 automated tests.
    ("ShipCheck Release Readiness") and on issues as a panel
    ("ShipCheck — can we ship?"). A project with real issues scores live
    data; an empty project shows clearly flagged demo data.
-3. To see a meaningful score fast, create a few issues: one Blocked, one
-   overdue, one High priority still open, one unassigned — then re-open
-   the ShipCheck project page and watch the score and action list change.
+3. To see a meaningful score fast, create a few issues: one Blocked
+   (link it "is blocked by" another open issue), one overdue, one High
+   priority still open, one unassigned — then re-open the ShipCheck
+   project page and watch the score, the fastest path, and the root
+   blocker change.
 4. Rovo: open the "ShipCheck Release Agent" and ask "Can we ship this
-   release?" (add your project key, e.g. "for project ABC").
-5. MCP: the same three tools (`get-release-readiness`,
-   `list-release-blockers`, `get-teamwork-graph`) are exposed via the
-   app's `rovo:mcp` module; a site admin can enable external exposure in
-   Atlassian Administration, then connect an MCP client to
-   `https://mcp.atlassian.com/forge/<appId>`.
-6. No Atlassian account handy? `npm test` (14 tests) and `npm run demo`
-   in the GitHub repo run the identical scoring engine standalone.
+   release?" or "What is the fastest path to a shippable release?" (add
+   your project key, e.g. "for project ABC").
+5. MCP: the same four tools (`get-release-readiness`,
+   `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`)
+   are exposed via the app's `rovo:mcp` module; a site admin can enable
+   external exposure in Atlassian Administration, then connect an MCP
+   client to `https://mcp.atlassian.com/forge/<appId>`.
+6. No Atlassian account handy? `npm test` (21 tests) and `npm run demo`
+   in the GitHub repo run the identical engine standalone, including
+   the fastest-path simulation and dependency-cycle detection.
 
 ## Bonus prize evidence
 
-- **Best Agents — Rovo/Assignable agents:** `rovo:agent` module wired to
-  three real GET `action` modules; handlers in `forge-app/src/index.js`
-  (`getReleaseReadinessAction`, `listReleaseBlockersAction`,
-  `getTeamworkGraphAction`) run the engine on live Jira data and return
-  quotable summaries. Shown in the video (agent + actions section).
+- **Best Agents — Rovo/Assignable agents (entered):** `rovo:agent`
+  module wired to four real GET `action` modules; handlers in
+  `forge-app/src/index.js` run the engine on live Jira data and return
+  quotable summaries, including exact fastest-path point gains and
+  dependency-cycle warnings. The agent prompt forbids inventing issues
+  or scores and requires flagging demo data.
 - **Best app with Atlassian MCP:** `rovo:mcp` module in
-  `forge-app/manifest.yml` exposes the same three actions as MCP tools.
+  `forge-app/manifest.yml` exposes the same four actions as MCP tools.
 - **Best apps with Teamwork Graph integration:** `src/graph.js` maps any
   release to goal/work/people/decision nodes and
   PART_OF/OWNS/BLOCKED_BY/DEPENDS_ON edges; exposed via the
-  `get-teamwork-graph` action and visualised in the demo (video + repo
-  screenshots). Honest note: this is a Teamwork-Graph-shaped model built
-  from Jira data, not live Teamwork Graph API calls.
+  `get-teamwork-graph` action and visualised in the demo. Honest note:
+  this is a Teamwork-Graph-shaped model built from live Jira data, not
+  live Teamwork Graph API calls.
 - **Best Marketplace published app:** not entered.
 
 ## Chester's checklist (only login clicks are yours — everything else is done)

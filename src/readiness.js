@@ -44,6 +44,10 @@ export const RULES = [
 ];
 
 export function isDone(issue) {
+  // Jira workflows use custom status names ("Shipped", "Verified", …), so
+  // trust the status category when Jira provides it: category "done" is
+  // done whatever the status is called.
+  if (String(issue?.statusCategory ?? "").trim().toLowerCase() === "done") return true;
   return DONE_STATUSES.has(String(issue?.status ?? "").trim().toLowerCase());
 }
 
@@ -54,14 +58,17 @@ function daysSince(iso, now) {
   return (now.getTime() - t) / 86_400_000;
 }
 
-function isBlocked(issue) {
+function isBlocked(issue, byKey = null) {
   const status = String(issue?.status ?? "").toLowerCase();
   const labels = (issue?.labels ?? []).map((l) => String(l).toLowerCase());
-  return (
-    status.includes("block") ||
-    labels.includes("blocked") ||
-    (Array.isArray(issue?.blockedBy) && issue.blockedBy.length > 0)
-  );
+  if (status.includes("block") || labels.includes("blocked")) return true;
+  // A blocker link only blocks while the blocker is unfinished. A link to
+  // a Done issue is history, not a blocker; a link to an issue outside
+  // this release still counts (external dependency).
+  return (issue?.blockedBy ?? []).some((key) => {
+    const blocker = byKey?.get(key);
+    return !blocker || !isDone(blocker);
+  });
 }
 
 function isInReview(issue) {
@@ -73,9 +80,12 @@ function isInReview(issue) {
 export function ruleHits(ruleId, issues, now = new Date()) {
   const open = issues.filter((i) => !isDone(i));
   const done = issues.filter((i) => isDone(i));
+  const byKey = new Map(issues.map((i) => [i.key, i]));
   switch (ruleId) {
     case "blocked":
-      return open.filter(isBlocked).map((i) => ({ issue: i, reason: "blocked" }));
+      return open
+        .filter((i) => isBlocked(i, byKey))
+        .map((i) => ({ issue: i, reason: "blocked" }));
     case "overdue":
       // Date-granularity: due today is not overdue; only a due date
       // strictly before today counts. (Avoids flapping within the day.)
@@ -114,10 +124,19 @@ export function gradeFor(score) {
 }
 
 /**
- * Score a release. Returns a full, explainable report.
- * `now` is injectable so tests and demos are deterministic.
+ * Score a release. Returns a full, explainable report, including the
+ * dependency analysis and the simulated fastest path to a shippable
+ * grade. `now` is injectable so tests and demos are deterministic.
  */
 export function scoreRelease(release, now = new Date()) {
+  const report = scoreCore(release, now);
+  const issues = Array.isArray(release?.issues) ? release.issues : [];
+  report.dependencies = analyzeDependencies(issues);
+  report.fastestPath = fastestPath(release, now);
+  return report;
+}
+
+function scoreCore(release, now = new Date()) {
   const issues = Array.isArray(release?.issues) ? release.issues : [];
   const done = issues.filter(isDone);
   const open = issues.filter((i) => !isDone(i));
@@ -188,3 +207,197 @@ export const ACTION_TEXT = {
   noDocs: "Link the Confluence page before calling the story done.",
   noEstimate: "Add a rough estimate so the release plan means something.",
 };
+
+/**
+ * Dependency analysis over blockedBy links inside the release.
+ * Answers the questions a score alone cannot: which single issue is
+ * holding up the most other work (root blockers, by transitive
+ * dependents), how deep the longest blocking chain runs, whether the
+ * links form a cycle (work that can never start), and the order to
+ * unblock in (blockers before the work waiting on them).
+ */
+export function analyzeDependencies(issues) {
+  const list = Array.isArray(issues) ? issues : [];
+  const byKey = new Map(list.map((i) => [i.key, i]));
+  // Edge dependent -> blockers, only for open work blocked by open work
+  // inside this release. Done blockers and external links are excluded
+  // here (external links still cost points in the blocked rule).
+  const blockersOf = new Map();
+  const dependentsOf = new Map();
+  for (const issue of list) {
+    if (isDone(issue)) continue;
+    const blockers = (issue.blockedBy ?? []).filter((k) => {
+      const b = byKey.get(k);
+      return b && !isDone(b);
+    });
+    if (blockers.length) blockersOf.set(issue.key, blockers);
+    for (const b of blockers) {
+      if (!dependentsOf.has(b)) dependentsOf.set(b, []);
+      dependentsOf.get(b).push(issue.key);
+    }
+  }
+
+  // Transitive dependents per issue (cycle-safe).
+  const transitive = (start) => {
+    const seen = new Set();
+    const stack = [...(dependentsOf.get(start) ?? [])];
+    while (stack.length) {
+      const k = stack.pop();
+      if (k === start || seen.has(k)) continue;
+      seen.add(k);
+      stack.push(...(dependentsOf.get(k) ?? []));
+    }
+    return seen;
+  };
+  const rootBlockers = [...dependentsOf.keys()]
+    .map((key) => ({
+      key,
+      summary: byKey.get(key)?.summary ?? key,
+      directDependents: dependentsOf.get(key).length,
+      transitiveDependents: transitive(key).size,
+      itselfBlocked: blockersOf.has(key),
+    }))
+    .sort((a, b) => b.transitiveDependents - a.transitiveDependents);
+
+  // Cycles via DFS colouring.
+  const cycles = [];
+  const state = new Map(); // 1 = in stack, 2 = finished
+  const stack = [];
+  const visit = (key) => {
+    state.set(key, 1);
+    stack.push(key);
+    for (const b of blockersOf.get(key) ?? []) {
+      if (state.get(b) === 1) {
+        const cycle = stack.slice(stack.indexOf(b));
+        if (!cycles.some((c) => c.length === cycle.length && c.every((k) => cycle.includes(k))))
+          cycles.push(cycle);
+      } else if (!state.has(b)) visit(b);
+    }
+    stack.pop();
+    state.set(key, 2);
+  };
+  for (const key of blockersOf.keys()) if (!state.has(key)) visit(key);
+
+  // Longest blocking chain (dependent -> ... -> root), cycle-safe.
+  const memo = new Map();
+  const chainFrom = (key, seen) => {
+    if (memo.has(key) && !seen.size) return memo.get(key);
+    let best = [key];
+    for (const b of blockersOf.get(key) ?? []) {
+      if (seen.has(b)) continue;
+      const candidate = [key, ...chainFrom(b, new Set([...seen, key]))];
+      if (candidate.length > best.length) best = candidate;
+    }
+    if (!seen.size) memo.set(key, best);
+    return best;
+  };
+  let longestChain = [];
+  for (const key of blockersOf.keys()) {
+    const chain = chainFrom(key, new Set());
+    if (chain.length > longestChain.length) longestChain = chain;
+  }
+
+  // Unblock order: Kahn topological sort, blockers first. Issues stuck
+  // in a cycle are appended at the end (they need a decision, not order).
+  const involved = new Set([...blockersOf.keys(), ...dependentsOf.keys()]);
+  const indegree = new Map([...involved].map((k) => [k, (blockersOf.get(k) ?? []).length]));
+  const queue = [...involved].filter((k) => indegree.get(k) === 0).sort();
+  const unblockOrder = [];
+  while (queue.length) {
+    const k = queue.shift();
+    unblockOrder.push(k);
+    for (const dep of dependentsOf.get(k) ?? []) {
+      indegree.set(dep, indegree.get(dep) - 1);
+      if (indegree.get(dep) === 0) queue.push(dep);
+    }
+  }
+  for (const k of involved) if (!unblockOrder.includes(k)) unblockOrder.push(k);
+
+  return {
+    rootBlockers,
+    longestChain: { length: longestChain.length, chain: longestChain },
+    cycles,
+    unblockOrder,
+  };
+}
+
+/** What "fixing" a rule means, applied to a copy of the issue. */
+const FIXES = {
+  blocked: (i) => ({ ...i, status: "In Progress", labels: (i.labels ?? []).filter((l) => String(l).toLowerCase() !== "blocked"), blockedBy: [] }),
+  overdue: (i, now) => ({ ...i, dueDate: new Date(now.getTime() + 7 * 86_400_000).toISOString() }),
+  review: (i) => ({ ...i, status: "In Progress", prStatus: i.prStatus === "changes" ? "approved" : i.prStatus }),
+  highPriority: (i) => ({ ...i, status: "Done", statusCategory: "done" }),
+  unassigned: (i) => ({ ...i, assignee: "(assigned)" }),
+  stale: (i, now) => ({ ...i, updatedAt: now.toISOString() }),
+  prOpen: (i) => ({ ...i, prStatus: "approved" }),
+  noDocs: (i) => ({ ...i, hasDocs: true }),
+  noEstimate: (i) => ({ ...i, storyPoints: 3 }),
+};
+
+export const FIX_TEXT = {
+  blocked: "Unblock (or descope) the blocked issues",
+  overdue: "Re-plan the overdue work",
+  review: "Clear the review queue",
+  highPriority: "Finish or descope the high-priority work",
+  unassigned: "Give every open issue an owner",
+  stale: "Update or close the stale issues",
+  prOpen: "Get the open PRs approved",
+  noDocs: "Link docs for the finished work",
+  noEstimate: "Estimate the unestimated work",
+};
+
+/**
+ * Fastest path to shippable: greedily simulate fixing one rule at a
+ * time, each step picking the fix that buys the most points *after*
+ * caps and knock-on effects (finishing high-priority work also clears
+ * its blocked/overdue penalties, and so on). Every step is a real
+ * re-score of mutated issues, not penalty arithmetic, so the projected
+ * scores are exactly what the engine would say after the fix.
+ */
+export function fastestPath(release, now = new Date(), target = 90) {
+  const baseIssues = Array.isArray(release?.issues) ? release.issues : [];
+  let issues = baseIssues.map((i) => ({ ...i }));
+  let current = scoreCore({ ...release, issues }, now);
+  const startScore = current.score;
+  const steps = [];
+  const used = new Set();
+
+  while (current.score < target) {
+    let best = null;
+    for (const rule of RULES) {
+      if (used.has(rule.id)) continue;
+      const hits = ruleHits(rule.id, issues, now);
+      if (!hits.length) continue;
+      const hitKeys = new Set(hits.map((h) => h.issue.key));
+      const trial = issues.map((i) => (hitKeys.has(i.key) ? FIXES[rule.id](i, now) : i));
+      const rescored = scoreCore({ ...release, issues: trial }, now);
+      const gain = rescored.score - current.score;
+      if (gain > 0 && (!best || gain > best.gain))
+        best = { rule, keys: [...hitKeys], gain, scoreAfter: rescored.score, gradeAfter: rescored.grade, trial };
+    }
+    if (!best) break;
+    used.add(best.rule.id);
+    issues = best.trial;
+    steps.push({
+      rule: best.rule.id,
+      fix: FIX_TEXT[best.rule.id],
+      keys: best.keys,
+      gain: best.gain,
+      scoreAfter: best.scoreAfter,
+      gradeAfter: best.gradeAfter,
+    });
+    current = scoreCore({ ...release, issues }, now);
+  }
+
+  const nextThreshold = [60, 75, 90].find((t) => startScore < t) ?? null;
+  return {
+    target,
+    startScore,
+    steps,
+    projectedScore: current.score,
+    projectedGrade: current.grade,
+    reachesTarget: current.score >= target,
+    pointsToNextGrade: nextThreshold === null ? 0 : nextThreshold - startScore,
+    nextGradeAt: nextThreshold,
+  };
+}
