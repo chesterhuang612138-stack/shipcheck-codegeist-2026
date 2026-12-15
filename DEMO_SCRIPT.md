@@ -21,9 +21,9 @@
 | 5 | 3:20–3:55 | Jira (if Forge is installed): issue panel + project page. If not installed: show `forge-app/` code briefly + say the install link is in the submission. | "In Jira, ShipCheck lives where the work is — an issue panel and a project page, reading live Jira data. [If not installed: The Forge app is in the repo; the installation link for judges is in the Devpost submission.]" |
 | 6 | 3:55–4:10 | Title card + repo/Devpost link on screen. | "ShipCheck: one score, every point explained, so teams ship with confidence. Built on Forge for Codegeist 2026." |
 
-## v2 re-record (done locally, upload pending)
+## v2/v3 re-record (done locally, upload pending)
 
-`demo-video-v2.mp4` (111s) shows Checkout v2.4's fastest path
+`demo-video-v3.mp4` (111s, American-accent narration; v2 visuals) shows Checkout v2.4's fastest path
 (27 → 91 in 5 steps), the what-if simulator, the blocked release's
 cycle warning, owner load, the release-notes draft and the Rovo/MCP
 surface, with narration and captions. Remaining: upload Public to
