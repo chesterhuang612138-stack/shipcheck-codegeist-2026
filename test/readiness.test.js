@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { scoreRelease, gradeFor, ruleHits, simulateFixes, scoreConfidence } from "../src/readiness.js";
+import { scoreRelease, gradeFor, ruleHits, simulateFixes, scoreConfidence, issueFocus } from "../src/readiness.js";
 import { toTeamworkGraph } from "../src/graph.js";
 import { SCENARIOS, materialise } from "../src/sample-data.js";
 
@@ -437,4 +437,56 @@ test("forge frontend only renders components that @forge/react exports", () => {
   } catch (err) {
     if (err.code !== "ENOENT") throw err; // CI without forge deps: static checks above still ran
   }
+});
+
+test("duplicate issue keys are scored once, junk rows dropped", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "Blocked", labels: ["blocked"] }),
+    issue({ key: "T-1", status: "Blocked", labels: ["blocked"] }),
+    null, { summary: "no key" },
+  ] }, NOW);
+  assert.equal(r.counts.total, 1);
+  assert.equal(r.breakdown.find((b) => b.id === "blocked").penalty, 12);
+});
+
+test("zero/negative estimates count as no estimate; owner points stay sane", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", storyPoints: -5 }),
+    issue({ key: "T-2", storyPoints: 0 }),
+    issue({ key: "T-3", storyPoints: 2.25 }),
+  ] }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "noEstimate").count, 2);
+  assert.equal(r.ownerLoad.bottleneck.points, 2.3);
+  const mapped = toShipCheckIssue({ key: "A-1", fields: { summary: "a", customfield_10016: -3 } });
+  assert.equal(mapped.storyPoints, null);
+});
+
+test("issue focus names this issue's deductions, blockers and dependents", () => {
+  const release = { key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "Blocked", labels: ["blocked"], priority: "High", blockedBy: ["T-2"] }),
+    issue({ key: "T-2", status: "In Progress" }),
+    issue({ key: "T-3", blockedBy: ["T-1"] }),
+  ] };
+  const f = issueFocus(release, "T-1", NOW);
+  assert.deepEqual(f.deductions.map((d) => d.rule), ["blocked", "highPriority"]);
+  assert.equal(f.pointsAtStake, 16);
+  assert.equal(f.blockedBy[0].key, "T-2");
+  assert.deepEqual(f.blocks, ["T-3"]);
+  assert.equal(issueFocus(release, "NOPE-1", NOW), null);
+});
+
+test("empty release is flagged, confidence says nothing to score", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [] }, NOW);
+  assert.equal(r.empty, true);
+  assert.equal(r.confidence.confidence, 0);
+  assert.match(r.confidence.note, /No issues in scope/);
+  assert.equal(r.confidence.bandLow, r.confidence.bandHigh);
+});
+
+test("release notes flatten hostile summaries instead of breaking Markdown", () => {
+  const r = scoreRelease({ key: "X", name: "x\n# injected", issues: [
+    issue({ key: "T-1", status: "Done", summary: "line one\n## fake heading" }),
+  ] }, NOW);
+  assert.ok(!r.releaseNotes.includes("\n## fake heading"));
+  assert.ok(r.releaseNotes.includes("line one ## fake heading"));
 });

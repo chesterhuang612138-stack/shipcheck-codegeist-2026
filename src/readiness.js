@@ -54,8 +54,22 @@ export function isDone(issue) {
 const asArray = (v) => (Array.isArray(v) ? v : []);
 export const labelsOf = (issue) => asArray(issue?.labels).map((l) => String(l).trim().toLowerCase());
 export const blockedByOf = (issue) => [...new Set(asArray(issue?.blockedBy).map(String))];
-const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints);
+const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints) && i.storyPoints > 0;
 const hasAssignee = (i) => typeof i.assignee === "string" && i.assignee.trim().length > 0;
+
+/** Drop duplicate keys (pagination can repeat an issue updated mid-fetch)
+ * and non-object rows, so one issue can never be scored twice. */
+export function normalizeIssues(issues) {
+  const seen = new Set();
+  const out = [];
+  for (const i of asArray(issues)) {
+    if (!i || typeof i !== "object" || !i.key || seen.has(i.key)) continue;
+    seen.add(i.key);
+    out.push(i);
+  }
+  return out;
+}
+const normalizeRelease = (release) => ({ ...release, issues: normalizeIssues(release?.issues) });
 
 function daysSince(iso, now) {
   if (!iso) return 0;
@@ -151,8 +165,10 @@ export function gradeFor(score) {
  * grade. `now` is injectable so tests and demos are deterministic.
  */
 export function scoreRelease(release, now = new Date()) {
+  release = normalizeRelease(release);
   const report = scoreCore(release, now);
-  const issues = Array.isArray(release?.issues) ? release.issues : [];
+  const issues = release.issues;
+  report.empty = issues.length === 0;
   report.dependencies = analyzeDependencies(issues);
   report.fastestPath = fastestPath(release, now);
   report.confidence = scoreConfidence(report);
@@ -403,7 +419,8 @@ export const FIX_TEXT = {
  * scores are exactly what the engine would say after the fix.
  */
 export function fastestPath(release, now = new Date(), target = 90) {
-  const baseIssues = Array.isArray(release?.issues) ? release.issues : [];
+  release = normalizeRelease(release);
+  const baseIssues = release.issues;
   let issues = baseIssues.map((i) => ({ ...i }));
   let current = scoreCore({ ...release, issues }, now);
   const startScore = current.score;
@@ -467,7 +484,7 @@ export function scoreConfidence(report) {
   // Tiny releases are noisier evidence than large ones.
   const sizeFactor = total === 0 ? 0 : total < 3 ? 0.7 : total < 8 ? 0.88 : 1;
   const confidence = Math.round(completeness * sizeFactor);
-  const halfBand = Math.round(((100 - confidence) / 100) * 18);
+  const halfBand = total === 0 ? 0 : Math.round(((100 - confidence) / 100) * 18);
   const score = report?.score ?? 0;
   return {
     confidence,
@@ -475,7 +492,9 @@ export function scoreConfidence(report) {
     bandLow: Math.max(0, score - halfBand),
     bandHigh: Math.min(100, score + halfBand),
     note:
-      confidence >= 85
+      total === 0
+        ? "No issues in scope — nothing to score yet."
+        : confidence >= 85
         ? "Score rests on complete data."
         : confidence >= 60
           ? "Mostly complete data — read the band, not just the number."
@@ -509,6 +528,7 @@ export function ownerLoad(issues, now = new Date()) {
   const owners = [...rows.values()].sort(
     (a, b) => b.blocked - a.blocked || b.highPriority - a.highPriority || b.open - a.open,
   );
+  for (const o of owners) o.points = Math.round(o.points * 10) / 10;
   return { owners, bottleneck: owners[0] ?? null };
 }
 
@@ -520,7 +540,8 @@ export function ownerLoad(issues, now = new Date()) {
  */
 export function simulateFixes(release, ruleIds, now = new Date()) {
   const wanted = [...new Set(Array.isArray(ruleIds) ? ruleIds : [])].filter((id) => FIXES[id]);
-  let issues = (Array.isArray(release?.issues) ? release.issues : []).map((i) => ({ ...i }));
+  release = normalizeRelease(release);
+  let issues = release.issues.map((i) => ({ ...i }));
   let current = scoreCore({ ...release, issues }, now);
   const startScore = current.score;
   const steps = [];
@@ -544,6 +565,39 @@ export function simulateFixes(release, ruleIds, now = new Date()) {
 }
 
 /**
+ * Per-issue focus for the Jira issue panel: which rules this one issue
+ * is costing points under (per-item weight; rule caps still apply to
+ * the release total), who blocks it, and what fixing it is worth.
+ */
+export function issueFocus(release, issueKey, now = new Date()) {
+  const issues = normalizeIssues(release?.issues);
+  const issue = issues.find((i) => i.key === issueKey);
+  if (!issue) return null;
+  const byKey = new Map(issues.map((i) => [i.key, i]));
+  const deductions = RULES.flatMap((rule) =>
+    ruleHits(rule.id, issues, now)
+      .filter((h) => h.issue.key === issueKey)
+      .map((h) => ({ rule: rule.id, label: rule.label, points: rule.perItem, reason: h.reason })),
+  ).sort((a, b) => b.points - a.points);
+  return {
+    key: issue.key,
+    summary: issue.summary ?? issue.key,
+    status: issue.status ?? null,
+    done: isDone(issue),
+    deductions,
+    pointsAtStake: deductions.reduce((sum, d) => sum + d.points, 0),
+    blockedBy: blockedByOf(issue).map((k) => ({
+      key: k,
+      summary: byKey.get(k)?.summary ?? null,
+      done: byKey.has(k) ? isDone(byKey.get(k)) : null,
+    })),
+    blocks: issues
+      .filter((i) => i.key !== issueKey && blockedByOf(i).includes(issueKey))
+      .map((i) => i.key),
+  };
+}
+
+/**
  * Release-notes draft (Markdown) generated from the same report:
  * what shipped, known issues, and the readiness verdict — ready to paste
  * into Confluence. Lists are capped so a 500-issue release stays readable.
@@ -553,12 +607,13 @@ export function releaseNotes(release, report) {
   const done = issues.filter(isDone);
   const blockedKeys = new Set(report?.topBlockers ?? []);
   const known = issues.filter((i) => !isDone(i) && blockedKeys.has(i.key));
-  const line = (i) => `- **${i.key}** ${i.summary ?? ""}`.trimEnd();
+  const clean = (v) => String(v ?? "").replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
+  const line = (i) => `- **${clean(i.key)}** ${clean(i.summary)}`.trimEnd();
   const cap = (arr, n = 20) =>
     arr.length > n ? [...arr.slice(0, n), `- …and ${arr.length - n} more`] : arr;
   const conf = report?.confidence;
   return [
-    `# ${report?.releaseName ?? release?.name ?? "Release"} — release notes`,
+    `# ${String(report?.releaseName ?? release?.name ?? "Release").replace(/\s+/g, " ").trim()} — release notes`,
     "",
     `Readiness: **${report?.score ?? "?"}/100 (grade ${report?.grade ?? "?"}) — ${report?.verdict ?? ""}**` +
       (conf ? ` · confidence ${conf.label} (${conf.confidence}%), plausible range ${conf.bandLow}–${conf.bandHigh}` : ""),

@@ -29,6 +29,7 @@ modules:
         function: resolver
       render: native
       title: ShipCheck Release Readiness
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:agent:
     - key: shipcheck-agent
       name: ShipCheck Release Agent

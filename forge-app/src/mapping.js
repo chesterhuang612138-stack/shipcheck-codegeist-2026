@@ -32,7 +32,7 @@ export function toShipCheckIssue(j) {
       : pointsLabel
         ? Number(pointsLabel.split(":")[1])
         : null;
-  const storyPoints = rawPoints !== null && Number.isFinite(rawPoints) ? rawPoints : null;
+  const storyPoints = rawPoints !== null && Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : null;
   const hasDocs =
     labels.includes("docs") ||
     (f.issuelinks ?? []).some((link) =>

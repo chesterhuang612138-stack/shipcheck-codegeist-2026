@@ -10,7 +10,7 @@
 
 **Submitted to Codegeist 2026** (Apps for Software Teams):
 [Devpost project](https://devpost.com/software/shipcheck-release-readiness-for-jira-eum2ob) ·
-[86-second demo video](https://youtu.be/v5OLPyIFDnQ) ·
+[111-second demo video](https://youtu.be/MIg_r3DRnSM) ·
 Forge app deployed to production and installed on a live Jira Cloud site;
 judges install from the installation link in the Devpost submission.
 
@@ -54,7 +54,8 @@ judges install from the installation link in the Devpost submission.
   report into Markdown release notes — shipped work, known blocked
   issues, verdict and confidence — ready to paste into Confluence.
 - **Where it lives:** a Jira **issue panel** ("ShipCheck — can we ship?")
-  and a Jira **project page** with the full breakdown, plus a **Rovo agent**
+  that leads with *this issue's* deductions, blockers and dependents, a
+  Jira **project page** with the full breakdown, plus a **Rovo agent**
   ("Can we ship this release?") that answers from live Jira context.
 - **Teamwork Graph view:** the same release mapped to graph nodes —
   goal / work / people / decision — and edges
@@ -75,12 +76,14 @@ judges install from the installation link in the Devpost submission.
 | Category: Apps for Software Teams | Release readiness for dev teams: smarter triage, deployment awareness |
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
-| Demo video (< 5 min, public YouTube) | `demo-video.mp4` (< 3 min) uploaded to YouTube for the submission |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (42 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Demo video (< 5 min, public YouTube) | [111 seconds, public](https://youtu.be/MIg_r3DRnSM) — American-accent narration, captions burned in |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (47 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
-Real demo-dashboard captures (messy release 27/D with fastest path and
+The gallery leads with a **live Jira capture** (SHIP project, 84/B,
+confidence high, fastest path to 96/A), followed by demo-dashboard
+captures (messy release 27/D with fastest path and
 what-if simulator, clean release 100/A, blocked release with dependency
 cycle, owner load + release notes, Teamwork Graph + MCP, architecture) are in the
 Devpost submission gallery; run `npm run demo` to see the same
@@ -106,7 +109,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 42 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 47 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -173,7 +176,7 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 42 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 47 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
 - ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
@@ -185,8 +188,12 @@ screen — it never pretends sample data is live data.
   data instead of a blank screen — it never pretends sample data is
   live. The Teamwork Graph view is a graph-shaped model built from live
   Jira data, not live Teamwork Graph API calls.
-- 🎥 **Video:** [86 seconds, public on YouTube](https://youtu.be/v5OLPyIFDnQ)
-  — real demo footage + narration.
+- 🎥 **Video:** [111 seconds, public on YouTube](https://youtu.be/MIg_r3DRnSM)
+  — demo footage + American-accent narration + captions.
+- 🖼️ **Real-Jira evidence:** the Devpost gallery leads with a live capture
+  from the installed app on a real Jira Cloud site (SHIP project,
+  84/100 grade B, confidence high 100%, root blocker + fastest path to
+  96/A on live data) — not a mockup.
 
 ## How it works
 
@@ -213,14 +220,14 @@ video are the numbers the installed app computes.
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (42 tests)
+├── test/                 # node:test suite (47 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
 │   └── src/              # index.js, frontend.jsx, sample.js + mirrored core
 ├── scripts/              # sync-forge-core.mjs (keeps Forge core identical)
 ├── docs/                 # architecture.html (gallery architecture visual)
 ├── screenshots/          # demo-dashboard captures (Devpost gallery; binaries not in git)
-├── demo-video.mp4        # 86s demo video (YouTube submission; binary not in git)
+├── demo-video-v3.mp4     # 111s demo video (YouTube submission; binary not in git)
 ├── LICENSE               # MIT
 ├── PRIVACY.md / SUPPORT.md  # for the Forge distribution form
 ├── README.md             # this file

@@ -19,7 +19,7 @@
 - **Bonus prize entered:** Best Agents — Rovo/Assignable agents (the
   Devpost form allows one bonus selection). MCP and Teamwork Graph
   evidence is in the About text and below. Marketplace: not entered.
-- **Demo video (public YouTube, < 5 min):** https://youtu.be/v5OLPyIFDnQ (86 seconds)
+- **Demo video (public YouTube, < 5 min):** https://youtu.be/MIg_r3DRnSM (111 seconds, American-accent narration)
 - **Installation link:** in the Devpost submission (Sharing with anyone, Jira). App ID `f8dd5786-669a-4a4d-b776-b1e77daa4ddb`.
 - **GitHub repo:** https://github.com/chesterhuang612138-stack/shipcheck-codegeist-2026
 
@@ -70,7 +70,8 @@ load per assignee, bottleneck first, unassigned included), offers a
 re-scored for real), and drafts **Markdown release notes** — shipped
 work, known blocked issues, verdict — ready to paste into Confluence.
 
-ShipCheck lives where the work is: a Jira issue panel, a Jira project
+ShipCheck lives where the work is: a Jira issue panel that leads with
+that issue's own deductions, blockers and dependents, a Jira project
 page, and a Rovo agent that answers "Can we ship this release?",
 "What's the fastest path to shippable?" and "Draft the release notes"
 from live Jira context, quoting exact point gains. The same release is
@@ -86,7 +87,7 @@ with five GET actions, `rovo:mcp` module) reading live Jira data via
 paginated JQL search — as the viewing user first, then as the app,
 read-only scopes only. The scoring engine is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, a standalone
-zero-dependency demo, and a 42-test suite, so the numbers in the video
+zero-dependency demo, and a 47-test suite, so the numbers in the video
 are the numbers the installed app computes. No Atlassian account handy?
 `npm test` and `npm run demo` in the repo run the same engine.
 
@@ -135,7 +136,7 @@ module wired to five real GET actions), MCP (the same actions exposed
 through `rovo:mcp`), and the Teamwork Graph (the release mapped to
 goal/work/people/decision nodes and edges). The deterministic scoring
 engine, fastest-path simulation and dependency analysis are covered by
-42 automated tests. Deployed to production and installed on a live Jira
+47 automated tests. Deployed to production and installed on a live Jira
 Cloud site; judges install from the installation link.
 
 ## Instructions for judges (paste into Devpost "testing instructions")
@@ -162,7 +163,7 @@ Cloud site; judges install from the installation link.
    are exposed via the app's `rovo:mcp` module; a site admin can enable
    external exposure in Atlassian Administration, then connect an MCP
    client to `https://mcp.atlassian.com/forge/<appId>`.
-6. No Atlassian account handy? `npm test` (42 tests) and `npm run demo`
+6. No Atlassian account handy? `npm test` (47 tests) and `npm run demo`
    in the GitHub repo run the identical engine standalone, including
    the fastest-path simulation and dependency-cycle detection.
 
@@ -207,9 +208,9 @@ Cloud site; judges install from the installation link.
        https://github.com/chesterhuang612138-stack/shipcheck-codegeist-2026/blob/main/SUPPORT.md)
        → Save → Installation link → select **Jira** → copy link.
        Test it once yourself (open link, install) before submitting.
-4. [x] **YouTube:** upload `demo-video.mp4` (86 s) as **Public**, title
-       "ShipCheck — Release Readiness for Jira (Codegeist 2026)".
-       Paste the link above. Check it plays signed-out.
+4. [x] **YouTube:** v3 uploaded **Public** (111 s, American-accent
+       narration): https://youtu.be/MIg_r3DRnSM — link swapped into the
+       Devpost submission. (v1 86 s: https://youtu.be/v5OLPyIFDnQ)
 5. [x] **Devpost:** sign in (GitHub login works), open
        https://codegeist2026.devpost.com/ , register for the hackathon,
        create submission, paste the fields/texts above, category

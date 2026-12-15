@@ -1,13 +1,10 @@
 # ShipCheck — demo video script (< 5 minutes, public YouTube)
 
-> **Status: v1 uploaded** — `demo-video.mp4`, 86 seconds, Public:
-> https://youtu.be/v5OLPyIFDnQ (link currently in the Devpost submission).
-> **v2 recorded locally** — `demo-video-v2.mp4`, 111 seconds, 1920×1080,
-> English narration + burned-in captions, 8 scenes (title → messy release
-> + confidence band → fastest path + what-if → dependency cycle → owner
-> load + release notes → Rovo/MCP → clean release → close). v2 still
-> needs a YouTube upload (Public) and a Devpost link swap; until then v1
-> remains the submitted video. The shot list below is the original plan.
+> **Status: v3 submitted** — `demo-video-v3.mp4`, 111 seconds, Public:
+> https://youtu.be/MIg_r3DRnSM (American-accent narration, burned-in
+> captions; link in the Devpost submission). v1 (86 s,
+> https://youtu.be/v5OLPyIFDnQ) superseded. The shot list below is the
+> original plan; v3 follows the 8-scene structure noted at the end.
 
 ## Shot list
 
@@ -21,14 +18,14 @@
 | 5 | 3:20–3:55 | Jira (if Forge is installed): issue panel + project page. If not installed: show `forge-app/` code briefly + say the install link is in the submission. | "In Jira, ShipCheck lives where the work is — an issue panel and a project page, reading live Jira data. [If not installed: The Forge app is in the repo; the installation link for judges is in the Devpost submission.]" |
 | 6 | 3:55–4:10 | Title card + repo/Devpost link on screen. | "ShipCheck: one score, every point explained, so teams ship with confidence. Built on Forge for Codegeist 2026." |
 
-## v2/v3 re-record (done locally, upload pending)
+## v2/v3 re-record (done, v3 submitted)
 
 `demo-video-v3.mp4` (111s, American-accent narration; v2 visuals) shows Checkout v2.4's fastest path
 (27 → 91 in 5 steps), the what-if simulator, the blocked release's
 cycle warning, owner load, the release-notes draft and the Rovo/MCP
-surface, with narration and captions. Remaining: upload Public to
-YouTube, swap the Devpost video link, and (after seeding real Jira
-issues per `docs/jira-seed.md`) optionally add live-Jira footage.
+surface, with narration and captions. Uploaded Public and swapped into
+Devpost 2026-12-15; the gallery now leads with a live-Jira capture
+(SHIP project, 84/B) instead of re-recording the video.
 
 ## Recording checklist for Chester
 

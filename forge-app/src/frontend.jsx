@@ -34,13 +34,14 @@ const App = () => {
   const projectKey =
     context?.extension?.project?.key ?? context?.extension?.issue?.key?.split("-")[0];
   const version = context?.extension?.issue?.fields?.fixVersions?.[0]?.name;
+  const issueKey = context?.extension?.issue?.key;
 
   const requestSeq = useRef(0);
   const load = () => {
     const seq = ++requestSeq.current;
     setRefreshing(true);
     setError(null);
-    invoke("getReadiness", { projectKey, version })
+    invoke("getReadiness", { projectKey, version, issueKey })
       .then((r) => {
         if (requestSeq.current === seq) setReport(r); // ignore stale responses
       })
@@ -52,13 +53,18 @@ const App = () => {
       });
   };
 
-  useEffect(load, [projectKey, version]);
+  useEffect(load, [projectKey, version, issueKey]);
 
   if (error)
     return (
-      <SectionMessage appearance="error" title="ShipCheck could not load">
-        <Text>{error}</Text>
-      </SectionMessage>
+      <Stack space="space.100">
+        <SectionMessage appearance="error" title="ShipCheck could not load">
+          <Text>{error}</Text>
+        </SectionMessage>
+        <Button appearance="primary" onClick={load} disabled={refreshing}>
+          {refreshing ? "Retrying…" : "Retry"}
+        </Button>
+      </Stack>
     );
   if (!report) return <Text>Scoring release readiness…</Text>;
 
@@ -107,6 +113,46 @@ const App = () => {
             data. {report.confidence.note}
           </Text>
         </Inline>
+      )}
+
+      {report.issueFocus && (
+        <Stack space="space.100">
+          <Heading size="small">This issue: {report.issueFocus.key}</Heading>
+          {report.issueFocus.deductions.length === 0 ? (
+            <Text>
+              {report.issueFocus.done
+                ? "Done and clean — this issue costs the release no points."
+                : "This issue costs the release no points right now."}
+            </Text>
+          ) : (
+            <Stack space="space.050">
+              {report.issueFocus.deductions.map((d) => (
+                <Inline key={d.rule} space="space.100" alignBlock="center">
+                  <Lozenge appearance="removed">−{d.points}</Lozenge>
+                  <Text>
+                    {d.label} — {d.reason}
+                  </Text>
+                </Inline>
+              ))}
+              <Text>
+                Fixing this issue is worth up to {report.issueFocus.pointsAtStake} pts
+                (rule caps apply to the release total).
+              </Text>
+            </Stack>
+          )}
+          {report.issueFocus.blockedBy.length > 0 && (
+            <Text>
+              Blocked by:{" "}
+              {report.issueFocus.blockedBy
+                .map((b) => `${b.key}${b.summary ? ` (${b.summary})` : ""}${b.done ? " — done, no longer blocking" : ""}`)
+                .join(", ")}
+              .
+            </Text>
+          )}
+          {report.issueFocus.blocks.length > 0 && (
+            <Text>Blocking: {capKeys(report.issueFocus.blocks)} — unblocking this frees that work.</Text>
+          )}
+        </Stack>
       )}
 
       {report.demo && (
@@ -174,7 +220,7 @@ const App = () => {
             {(report.actions ?? []).slice(0, 5).map((a) => (
               <Box key={a.rule}>
                 <Inline space="space.100" alignBlock="center">
-                  <Lozenge appearance="removed">−{a.penalty} pts</Lozenge>
+                  <Lozenge appearance="removed">−{a.penalty}</Lozenge>
                   <Text>
                     {a.label}: {a.action} ({capKeys(a.keys)})
                   </Text>
@@ -250,7 +296,7 @@ const App = () => {
         </Stack>
       )}
 
-      <Button appearance="primary" onClick={load}>
+      <Button appearance="primary" onClick={load} disabled={refreshing}>
         {refreshing ? "Re-scoring…" : "Re-score now"}
       </Button>
     </Stack>

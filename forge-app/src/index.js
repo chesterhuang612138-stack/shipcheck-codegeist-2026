@@ -1,6 +1,6 @@
 import Resolver from "@forge/resolver";
 import api, { route } from "@forge/api";
-import { scoreRelease } from "./readiness.js";
+import { issueFocus, scoreRelease } from "./readiness.js";
 import { toTeamworkGraph } from "./graph.js";
 import { FALLBACK_RELEASE } from "./sample.js";
 import { toShipCheckIssue } from "./mapping.js";
@@ -121,7 +121,8 @@ const resolver = new Resolver();
 resolver.define("getReadiness", async ({ payload }) => {
   try {
     const { release, demo, truncated } = await loadRelease(payload);
-    return { demo, truncated, ...scoreRelease(release) };
+    const focus = payload?.issueKey ? issueFocus(release, String(payload.issueKey)) : null;
+    return { demo, truncated, issueFocus: focus, ...scoreRelease(release) };
   } catch (err) {
     // Never show a blank panel to a judge: fall back to sample data, flagged.
     return { demo: true, error: String(err?.message ?? err), ...scoreRelease(FALLBACK_RELEASE) };
