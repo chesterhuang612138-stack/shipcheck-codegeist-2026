@@ -13,14 +13,17 @@
  * Pure + dependency-free, like readiness.js. Mirrored to forge-app/src/graph.js.
  */
 
-import { isBlockedStatus, isDone } from "./readiness.js";
+import { blockedByOf, isBlockedStatus, isDone, labelsOf } from "./readiness.js";
 
 export function toTeamworkGraph(release) {
   const issues = Array.isArray(release?.issues) ? release.issues : [];
   const nodes = [];
   const edges = [];
   const people = new Map();
+  const byKey = new Map(issues.map((i) => [i.key, i]));
+  const nodeIds = new Set();
 
+  nodeIds.add(`goal:${release?.key ?? "release"}`);
   nodes.push({
     id: `goal:${release?.key ?? "release"}`,
     type: "goal",
@@ -30,6 +33,8 @@ export function toTeamworkGraph(release) {
 
   for (const issue of issues) {
     const workId = `work:${issue.key}`;
+    if (nodeIds.has(workId)) continue; // duplicate key in input: one node wins
+    nodeIds.add(workId);
     nodes.push({
       id: workId,
       type: "work",
@@ -44,22 +49,24 @@ export function toTeamworkGraph(release) {
     });
     edges.push({ from: workId, to: `goal:${release?.key ?? "release"}`, type: "PART_OF" });
 
-    if (issue.assignee) {
-      if (!people.has(issue.assignee)) {
-        people.set(issue.assignee, `person:${issue.assignee.toLowerCase().replace(/\s+/g, "-")}`);
-        nodes.push({ id: people.get(issue.assignee), type: "person", label: issue.assignee, meta: {} });
+    const assignee = typeof issue.assignee === "string" ? issue.assignee.trim() : "";
+    if (assignee) {
+      const personKey = assignee.toLowerCase().replace(/\s+/g, " ");
+      if (!people.has(personKey)) {
+        people.set(personKey, `person:${personKey.replace(/\s+/g, "-")}`);
+        nodes.push({ id: people.get(personKey), type: "person", label: assignee, meta: {} });
       }
-      edges.push({ from: people.get(issue.assignee), to: workId, type: "OWNS" });
+      edges.push({ from: people.get(personKey), to: workId, type: "OWNS" });
     }
 
     // Same semantics as the scoring engine: only open work counts as
     // blocked, and a link to a finished blocker is history, not a
     // decision still waiting to be made.
-    const byKey = new Map(issues.map((i) => [i.key, i]));
     const blocked =
       !isDone(issue) &&
       (isBlockedStatus(issue.status) ||
-        (issue.blockedBy ?? []).some((k) => {
+        labelsOf(issue).includes("blocked") ||
+        blockedByOf(issue).some((k) => {
           const b = byKey.get(k);
           return !b || !isDone(b);
         }));
@@ -74,9 +81,10 @@ export function toTeamworkGraph(release) {
       edges.push({ from: workId, to: decisionId, type: "BLOCKED_BY" });
     }
 
-    for (const dep of issue.blockedBy ?? []) {
+    for (const dep of blockedByOf(issue)) {
       // External dependencies get their own node so no edge dangles.
-      if (!issues.some((i) => i.key === dep) && !nodes.some((n) => n.id === `work:${dep}`)) {
+      if (!byKey.has(dep) && !nodeIds.has(`work:${dep}`)) {
+        nodeIds.add(`work:${dep}`);
         nodes.push({
           id: `work:${dep}`,
           type: "work",

@@ -70,15 +70,24 @@ const server = http.createServer(async (req, res) => {
     if (path === "/mcp/tools") return json(res, 200, { tools: MCP_TOOLS });
     if (path === "/mcp/invoke" && req.method === "POST") {
       let body = "";
-      for await (const chunk of req) body += chunk;
-      const { tool, args = {} } = JSON.parse(body || "{}");
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 65_536) return json(res, 413, { error: "request body too large" });
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(body || "{}");
+      } catch {
+        return json(res, 400, { error: "invalid JSON body" });
+      }
+      const { tool, args = {} } = parsed;
       const s = SCENARIOS[args.scenario ?? "checkout-v24"];
       if (!s) return json(res, 404, { error: "unknown scenario" });
       const release = materialise(s);
       if (tool === "get_release_readiness") return json(res, 200, { tool, result: scoreRelease(release) });
       if (tool === "list_release_blockers") {
         const r = scoreRelease(release);
-        return json(res, 200, { tool, result: { blockers: r.topBlockers, actions: r.actions } });
+        return json(res, 200, { tool, result: { score: r.score, grade: r.grade, verdict: r.verdict, blockers: r.topBlockers, actions: r.actions, dependencies: r.dependencies } });
       }
       if (tool === "get_fastest_path") {
         const r = scoreRelease(release);
@@ -88,9 +97,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, 404, { error: `unknown tool: ${tool}` });
     }
 
-    // Static files
+    // Static files — whitelist only, GET/HEAD only.
+    if (req.method !== "GET" && req.method !== "HEAD")
+      return json(res, 405, { error: "method not allowed" });
     const file = path === "/" ? "index.html" : normalize(path).replace(/^\/+/, "");
-    if (file.includes("..")) return json(res, 400, { error: "bad path" });
+    if (!["index.html", "app.js", "styles.css"].includes(file))
+      return json(res, 404, { error: "not found" });
     const data = await readFile(join(PUBLIC.pathname, file));
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
     res.end(data);

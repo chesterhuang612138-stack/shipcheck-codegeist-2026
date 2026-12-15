@@ -1,7 +1,8 @@
 # ShipCheck — Forge app manifest (Codegeist 2026)
 # ---------------------------------------------------------------------------
 # Deploy notes (see README.md § "Deploy to Forge"):
-#   1. `forge register` fills in app.id below (placeholder until then).
+#   1. `forge register` fills in app.id below (already registered for the
+#      submitted app; a fresh clone registers its own).
 #   2. `npm install` inside forge-app/, then `forge lint` and `forge deploy`.
 #   3. `forge install` on a free Atlassian Cloud developer site.
 #   4. For judges: deploy to production, then in the developer console open
@@ -52,7 +53,10 @@ modules:
         project than the one asked about. If no project is named and
         the result is flagged demo data, say it is demo data and ask
         which project key to score. Mention data completeness when
-        the summary flags thin estimate coverage.
+        the summary flags thin estimate coverage, and say when a score
+        covers only the 500 most recently updated issues. Only pass a
+        jql input when the user supplied that exact JQL themselves;
+        never compose JQL on their behalf.
       followUpPrompt: >
         Offer the fastest path to shippable, or the root blocker holding
         up the most work, as the next question.

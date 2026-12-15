@@ -19,6 +19,14 @@
 | 5 | 3:20–3:55 | Jira (if Forge is installed): issue panel + project page. If not installed: show `forge-app/` code briefly + say the install link is in the submission. | "In Jira, ShipCheck lives where the work is — an issue panel and a project page, reading live Jira data. [If not installed: The Forge app is in the repo; the installation link for judges is in the Devpost submission.]" |
 | 6 | 3:55–4:10 | Title card + repo/Devpost link on screen. | "ShipCheck: one score, every point explained, so teams ship with confidence. Built on Forge for Codegeist 2026." |
 
+## Optional re-record (not done — current video is the submitted one)
+
+The shipped 86-second video predates the fastest-path simulation, the
+dependency-cycle warning and the Rovo agent. A re-record showing
+Checkout v2.4's fastest path (27 → 91 in 5 steps), the blocked
+release's cycle warning, and one Rovo exchange would strengthen
+Presentation; it needs a YouTube re-upload and a Devpost link swap.
+
 ## Recording checklist for Chester
 
 1. `npm run demo` and open http://localhost:4173 (Chrome, 1280×800 or larger).

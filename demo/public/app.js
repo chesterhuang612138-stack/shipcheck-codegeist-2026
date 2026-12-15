@@ -8,7 +8,8 @@ const COLOR = { green: "#1f8452", amber: "#b7791f", red: "#c92a2a" };
 async function loadScenarios() {
   const list = await (await fetch("/api/scenarios")).json();
   const sel = $("#scenario");
-  sel.innerHTML = list.map((s) => `<option value="${s.id}">${s.name} (${s.issues} issues)</option>`).join("");
+  sel.innerHTML = list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${s.issues} issues)</option>`).join("");
+  if (!list.some((s) => s.id === scenarioId)) scenarioId = list[0]?.id ?? "checkout-v24";
   sel.value = scenarioId;
   sel.addEventListener("change", () => { scenarioId = sel.value; load(); });
 }
@@ -38,17 +39,17 @@ function renderActions(r) {
 function renderBreakdown(r) {
   $("#breakdown").innerHTML = r.breakdown.map((b) => `
     <div class="row">
-      <div class="row-head"><span>${b.label}</span><span>${b.penalty ? `−${b.penalty}` : "0"} · ${b.count} issue${b.count === 1 ? "" : "s"}</span></div>
+      <div class="row-head"><span>${esc(b.label)}</span><span>${b.penalty ? `−${b.penalty}` : "0"} · ${b.count} issue${b.count === 1 ? "" : "s"}</span></div>
       <div class="bar"><div class="fill" style="width:${Math.min(100, (b.penalty / 24) * 100)}%"></div></div>
-      <p class="muted">${b.detail}</p>
-      ${b.issues.length ? `<p class="muted">${b.issues.map((i) => `${i.key} (${i.reason})`).join(" · ")}</p>` : ""}
+      <p class="muted">${esc(b.detail)}</p>
+      ${b.issues.length ? `<p class="muted">${b.issues.map((i) => `${esc(i.key)} (${esc(i.reason)})`).join(" · ")}</p>` : ""}
     </div>`).join("");
 }
 
 function renderFastestPath(r) {
   const fp = r.fastestPath;
   $("#fastestPath").innerHTML = fp.steps.map((s) =>
-    `<li><strong>${s.fix}</strong> — +${s.gain} pts → ${s.scoreAfter}/100 (grade ${s.gradeAfter})<br><span class="muted">${s.keys.join(", ")}</span></li>`).join("");
+    `<li><strong>${esc(s.fix)}</strong> — +${s.gain} pts → ${s.scoreAfter}/100 (grade ${esc(s.gradeAfter)})<br><span class="muted">${esc(s.keys.join(", "))}</span></li>`).join("");
   $("#pathSummary").textContent = fp.steps.length
     ? `${fp.steps.length} step${fp.steps.length === 1 ? "" : "s"}: ${fp.startScore} → ${fp.projectedScore}/100${fp.reachesTarget ? " — shippable" : ""}`
     : "Already shippable — no fixes needed.";
@@ -59,7 +60,7 @@ function renderFastestPath(r) {
     const root = deps.rootBlockers[0];
     alerts.push(`Root blocker: ${root.key} (${root.summary}) holds up ${root.transitiveDependents} issue(s). Unblock order: ${deps.unblockOrder.join(" → ")}.`);
   }
-  $("#depAlerts").innerHTML = alerts.map((a) => `<span class="alert">${a}</span>`).join("");
+  $("#depAlerts").innerHTML = alerts.map((a) => `<span class="alert">${esc(a)}</span>`).join("");
 }
 
 function renderIssues() {
@@ -76,6 +77,7 @@ function renderIssues() {
 }
 
 async function load() {
+  try {
   const [report, graph, mcp, release] = await Promise.all([
     (await fetch(`/api/readiness?scenario=${scenarioId}`)).json(),
     (await fetch(`/api/graph?scenario=${scenarioId}`)).json(),
@@ -92,9 +94,14 @@ async function load() {
   $("#graphCounts").textContent = Object.entries(graph.counts).map(([k, v]) => `${v} ${k}`).join(" · ") +
     ` · ${graph.edges.length} edges`;
   $("#graphEdges").innerHTML = graph.edges.slice(0, 14).map((e) =>
-    `<li><code>${e.from}</code> —${e.type}→ <code>${e.to}</code></li>`).join("") +
+    `<li><code>${esc(e.from)}</code> —${esc(e.type)}→ <code>${esc(e.to)}</code></li>`).join("") +
     (graph.edges.length > 14 ? `<li class="muted">…and ${graph.edges.length - 14} more</li>` : "");
   $("#mcpTools").textContent = JSON.stringify(mcp.tools.map((t) => t.name), null, 2);
+  } catch (err) {
+    $("#verdict").textContent = "Could not load the demo data — is the demo server running?";
+    $("#verdict").style.color = COLOR.red;
+    $("#counts").textContent = String(err?.message ?? err);
+  }
 }
 
 document.querySelectorAll("#filters button").forEach((b) =>
@@ -105,4 +112,6 @@ document.querySelectorAll("#filters button").forEach((b) =>
     renderIssues();
   }));
 
-loadScenarios().then(load);
+loadScenarios().then(load).catch(() => {
+  $("#verdict").textContent = "Could not load the demo data — is the demo server running?";
+});

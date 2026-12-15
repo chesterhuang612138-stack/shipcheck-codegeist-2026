@@ -19,18 +19,20 @@
  */
 export function toShipCheckIssue(j) {
   const f = j.fields ?? {};
-  const labels = (f.labels ?? []).map((l) => String(l).toLowerCase());
-  const prLabel = labels.find((l) =>
-    ["pr-open", "pr-approved", "pr-changes", "pr-merged"].includes(l),
-  );
-  const prStatus = prLabel ? prLabel.slice(3) : "none";
+  const labels = [...new Set((Array.isArray(f.labels) ? f.labels : []).map((l) => String(l).trim().toLowerCase()))];
+  // Conflicting PR labels: the most advanced state wins, not whichever
+  // label Jira happened to list first.
+  const prStatus =
+    ["pr-merged", "pr-approved", "pr-changes", "pr-open"].find((l) => labels.includes(l))?.slice(3) ??
+    "none";
   const pointsLabel = labels.find((l) => /^points:\d+(\.\d+)?$/.test(l));
-  const storyPoints =
-    typeof f.customfield_10016 === "number"
-      ? f.customfield_10016
+  const rawPoints =
+    typeof f.customfield_10016 === "number" || typeof f.customfield_10016 === "string"
+      ? Number(f.customfield_10016)
       : pointsLabel
         ? Number(pointsLabel.split(":")[1])
         : null;
+  const storyPoints = rawPoints !== null && Number.isFinite(rawPoints) ? rawPoints : null;
   const hasDocs =
     labels.includes("docs") ||
     (f.issuelinks ?? []).some((link) =>
@@ -38,27 +40,32 @@ export function toShipCheckIssue(j) {
     );
   return {
     key: j.key,
-    summary: f.summary ?? j.key,
+    summary: typeof f.summary === "string" && f.summary.trim() ? f.summary : j.key,
     type: f.issuetype?.name ?? "Task",
     status: f.status?.name ?? "To Do",
     // Custom workflow statuses ("Shipped", "Verified") are done when
     // their category says so — the engine trusts this over the name.
     statusCategory: f.status?.statusCategory?.key ?? null,
-    priority: f.priority?.name ?? "Medium",
-    assignee: f.assignee?.displayName ?? null,
+    priority: String(f.priority?.name ?? "Medium").trim() || "Medium",
+    assignee: f.assignee?.displayName?.trim() || null,
     updatedAt: f.updated ?? null,
     labels,
     prStatus,
     hasDocs,
     storyPoints,
     dueDate: f.duedate ?? null,
-    blockedBy: (f.issuelinks ?? [])
-      .filter(
-        (link) =>
-          link.inwardIssue?.key &&
-          (String(link.type?.inward ?? "").toLowerCase().includes("blocked by") ||
-            String(link.type?.name ?? "").toLowerCase() === "blocks"),
-      )
-      .map((link) => link.inwardIssue.key),
+    blockedBy: [
+      ...new Set(
+        (Array.isArray(f.issuelinks) ? f.issuelinks : [])
+          .filter(
+            (link) =>
+              link.inwardIssue?.key &&
+              link.inwardIssue.key !== j.key &&
+              (String(link.type?.inward ?? "").toLowerCase().includes("blocked by") ||
+                String(link.type?.name ?? "").trim().toLowerCase() === "blocks"),
+          )
+          .map((link) => link.inwardIssue.key),
+      ),
+    ],
   };
 }

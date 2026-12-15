@@ -255,3 +255,87 @@ test("searchJql interpolates raw values into route (no double-encoding)", () => 
   assert.ok(!index.includes("encodeURIComponent(jql)"), "route encodes query values itself");
   assert.ok(index.includes("nextPageToken=${nextPageToken}"), "pagination token is its own parameter");
 });
+
+test("overdue: date-only due date today is not overdue (any timezone)", () => {
+  const dueToday = ruleHits("overdue", [issue({ dueDate: "2026-12-06" })], NOW);
+  assert.equal(dueToday.length, 0);
+  const dueYesterday = ruleHits("overdue", [issue({ dueDate: "2026-12-05" })], NOW);
+  assert.equal(dueYesterday.length, 1);
+  const garbage = ruleHits("overdue", [issue({ dueDate: "not-a-date" })], NOW);
+  assert.equal(garbage.length, 0);
+});
+
+test("whitespace priority/assignee and NaN estimate do not slip through", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ priority: " High ", assignee: "   ", storyPoints: NaN }),
+  ] }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "highPriority").penalty, 4);
+  assert.equal(r.breakdown.find((b) => b.id === "unassigned").penalty, 3);
+  assert.equal(r.breakdown.find((b) => b.id === "noEstimate").penalty, 1);
+  assert.equal(r.dataQuality.withEstimatePct, 0);
+});
+
+test("duplicate/self blocker links are deduped; self-loop chain is [key]", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", blockedBy: ["T-1", "T-1"] }),
+  ] }, NOW);
+  assert.deepEqual(r.dependencies.longestChain.chain, ["T-1"]);
+  assert.equal(r.dependencies.rootBlockers[0].directDependents, 1);
+  assert.deepEqual(r.dependencies.cycles, [["T-1"]]);
+});
+
+test("graph: 'blocked' label makes a decision node; same person merges", () => {
+  const g = toTeamworkGraph({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", labels: ["blocked"], assignee: "Mina Park" }),
+    issue({ key: "T-2", assignee: "mina  park" }),
+    issue({ key: "T-1", assignee: "Mina Park" }),
+  ] });
+  assert.equal(g.counts.decision, 1);
+  assert.equal(g.counts.person, 1);
+  assert.equal(g.counts.work, 2);
+  const ids = g.nodes.map((n) => n.id);
+  assert.equal(new Set(ids).size, ids.length, "node ids unique");
+});
+
+test("jira mapping: PR label precedence, deduped blockers, string points", () => {
+  const j = {
+    key: "A-1",
+    fields: {
+      summary: "a", status: { name: "In Progress", statusCategory: { key: "indeterminate" } },
+      labels: ["pr-open", "pr-merged"],
+      customfield_10016: "5",
+      issuelinks: [
+        { type: { name: "Blocks", inward: "is blocked by" }, inwardIssue: { key: "A-2" } },
+        { type: { name: "Blocks", inward: "is blocked by" }, inwardIssue: { key: "A-2" } },
+        { type: { name: "Blocks", inward: "is blocked by" }, inwardIssue: { key: "A-1" } },
+      ],
+    },
+  };
+  const mapped = toShipCheckIssue(j);
+  assert.equal(mapped.prStatus, "merged");
+  assert.equal(mapped.storyPoints, 5);
+  assert.deepEqual(mapped.blockedBy, ["A-2"]);
+});
+
+test("dependency chain: diamond graph resolves fast and correctly", () => {
+  // 30 layers x 2 nodes, each blocked by both nodes in the next layer:
+  // naive re-walking is 2^30 paths; memoised DFS is instant.
+  const issues = [];
+  for (let layer = 0; layer < 30; layer++)
+    for (const side of ["a", "b"])
+      issues.push(issue({
+        key: `L${layer}${side}`,
+        blockedBy: layer < 29 ? [`L${layer + 1}a`, `L${layer + 1}b`] : [],
+      }));
+  const started = Date.now();
+  const r = scoreRelease({ key: "X", name: "x", issues }, NOW);
+  assert.ok(Date.now() - started < 2000, "must not hang");
+  assert.equal(r.dependencies.longestChain.length, 30);
+});
+
+test("demo frontend escapes rendered values; server caps invoke body", () => {
+  const app = readFileSync(new URL("../demo/public/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes("esc(b.label)") && app.includes("esc(s.fix)") && app.includes("esc(e.from)"));
+  const server = readFileSync(new URL("../demo/server.js", import.meta.url), "utf8");
+  assert.ok(server.includes("65_536") && server.includes('"index.html", "app.js", "styles.css"'));
+});

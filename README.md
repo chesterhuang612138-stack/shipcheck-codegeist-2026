@@ -38,6 +38,11 @@ judges install from the installation link in the Devpost submission.
   breaks the loop. A blocker link to a Done issue no longer counts as
   blocked; custom workflow statuses are recognised via Jira's status
   category, so "Shipped" counts as done.
+- **Honest about thin data.** Every report carries data-completeness
+  percentages (estimates, due dates, docs links); when estimate
+  coverage is under 50% the Rovo summary says to treat the score as a
+  floor, not a promise. Releases over 500 issues are scored on the 500
+  most recently updated and flagged as partial, never silently whole.
 - **Where it lives:** a Jira **issue panel** ("ShipCheck — can we ship?")
   and a Jira **project page** with the full breakdown, plus a **Rovo agent**
   ("Can we ship this release?") that answers from live Jira context.
@@ -60,13 +65,15 @@ judges install from the installation link in the Devpost submission.
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
 | Demo video (< 5 min, public YouTube) | `demo-video.mp4` (< 3 min) uploaded to YouTube for the submission |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (27 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (34 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
-Real demo-dashboard captures (messy release 27/D, clean release 100/A,
-blocked release) are in the Devpost submission gallery and the demo
-video; run `npm run demo` to see the same dashboard live.
+Real demo-dashboard captures (messy release 27/D with fastest path,
+clean release 100/A, blocked release with dependency cycle) are in the
+Devpost submission gallery; run `npm run demo` to see the same
+dashboard live. (Screenshot/video binaries live in the Devpost gallery
+and on YouTube, not in this repo.)
 
 ## The scoring rules
 
@@ -87,7 +94,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 27 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 34 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -129,16 +136,16 @@ Forge source layout: `manifest.yml` (Jira panel + project page + Rovo agent),
 (UI Kit panel), `src/readiness.js` + `src/graph.js` (mirrored from repo
 `src/` — `npm run sync-forge` keeps them identical; tests enforce it).
 
-**Jira field mapping (best-effort, documented in `src/index.js`):** PR status
+**Jira field mapping (best-effort, documented in `forge-app/src/mapping.js`):** PR status
 is read from labels (`pr-open` / `pr-approved` / `pr-changes` /
-`pr-merged`); docs linkage from Confluence issuelinks or a `docs` label;
+`pr-merged`); docs linkage from a `docs` label or a Confluence-named issue link;
 story points from `customfield_10016` or a `points:<n>` label. If Jira
 returns no issues, the panel shows flagged sample data instead of a blank
 screen — it never pretends sample data is live data.
 
 ## Bonus prizes — honest status
 
-| Bonus ($1,500 × 6 each) | Status |
+| Bonus ($1,500 each, 6 winners per bonus) | Status |
 |---|---|
 | Best Agents — Rovo/Assignable agents | **Implemented** — `rovo:agent` with prompt + starters, wired to four real `action` modules (`get-release-readiness`, `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`, all GET) whose handlers run the scoring engine on live Jira data. |
 | Best app with Atlassian MCP | **Implemented** — `rovo:mcp` module exposes the same four actions as MCP tools (endpoint `https://mcp.atlassian.com/forge/<appId>` after install; a site admin enables external exposure). The standalone demo mirrors them at `/mcp/tools` + `/mcp/invoke`. |
@@ -153,12 +160,12 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 27 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 34 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
-- ⚠️ **Best-effort mappings, documented in `forge-app/src/index.js`:**
+- ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
   / `pr-merged`) because Jira issues don't carry Bitbucket PR state;
-  docs linkage from Confluence issuelinks or a `docs` label; story
+  docs linkage from a `docs` label or a Confluence-named issue link; story
   points from `customfield_10016` or a `points:<n>` label. Issues are
   fetched as the viewing user first, then as the app, paginated to 500.
   If Jira returns no issues, the panel shows clearly flagged sample
@@ -191,13 +198,13 @@ video are the numbers the installed app computes.
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (27 tests)
+├── test/                 # node:test suite (34 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
 │   └── src/              # index.js, frontend.jsx, sample.js + mirrored core
 ├── scripts/              # sync-forge-core.mjs (keeps Forge core identical)
-├── screenshots/          # real demo-dashboard captures (Devpost gallery)
-├── demo-video.mp4        # <3 min demo video (YouTube submission)
+├── screenshots/          # demo-dashboard captures (Devpost gallery; binaries not in git)
+├── demo-video.mp4        # 86s demo video (YouTube submission; binary not in git)
 ├── LICENSE               # MIT
 ├── PRIVACY.md / SUPPORT.md  # for the Forge distribution form
 ├── README.md             # this file

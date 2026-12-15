@@ -51,6 +51,12 @@ export function isDone(issue) {
   return DONE_STATUSES.has(String(issue?.status ?? "").trim().toLowerCase());
 }
 
+const asArray = (v) => (Array.isArray(v) ? v : []);
+export const labelsOf = (issue) => asArray(issue?.labels).map((l) => String(l).trim().toLowerCase());
+export const blockedByOf = (issue) => [...new Set(asArray(issue?.blockedBy).map(String))];
+const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints);
+const hasAssignee = (i) => typeof i.assignee === "string" && i.assignee.trim().length > 0;
+
 function daysSince(iso, now) {
   if (!iso) return 0;
   const t = new Date(iso).getTime();
@@ -64,12 +70,12 @@ export function isBlockedStatus(status) {
 }
 
 function isBlocked(issue, byKey = null) {
-  const labels = (issue?.labels ?? []).map((l) => String(l).toLowerCase());
+  const labels = labelsOf(issue);
   if (isBlockedStatus(issue?.status) || labels.includes("blocked")) return true;
   // A blocker link only blocks while the blocker is unfinished. A link to
   // a Done issue is history, not a blocker; a link to an issue outside
   // this release still counts (external dependency).
-  return (issue?.blockedBy ?? []).some((key) => {
+  return blockedByOf(issue).some((key) => {
     const blocker = byKey?.get(key);
     return !blocker || !isDone(blocker);
   });
@@ -95,17 +101,28 @@ export function ruleHits(ruleId, issues, now = new Date()) {
       // Date-granularity: due today is not overdue; only a due date
       // strictly before today counts. (Avoids flapping within the day.)
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const isOverdue = (due) => {
+        if (!due) return false;
+        // Jira duedate is date-only (YYYY-MM-DD): compare calendar dates,
+        // not instants — Date("2026-12-15") is UTC midnight, which is
+        // "yesterday evening" in US timezones and would flag work due
+        // today as overdue.
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due).trim());
+        if (m) return new Date(+m[1], +m[2] - 1, +m[3]).getTime() < today.getTime();
+        const t = new Date(due).getTime();
+        return !Number.isNaN(t) && t < today.getTime();
+      };
       return open
-        .filter((i) => i.dueDate && new Date(i.dueDate).getTime() < today.getTime())
+        .filter((i) => isOverdue(i.dueDate))
         .map((i) => ({ issue: i, reason: `due ${String(i.dueDate).slice(0, 10)}` }));
     case "review":
       return open.filter(isInReview).map((i) => ({ issue: i, reason: "in review / changes requested" }));
     case "highPriority":
       return open
-        .filter((i) => ["highest", "high"].includes(String(i.priority ?? "").toLowerCase()))
+        .filter((i) => ["highest", "high"].includes(String(i.priority ?? "").trim().toLowerCase()))
         .map((i) => ({ issue: i, reason: `${i.priority} priority` }));
     case "unassigned":
-      return open.filter((i) => !i.assignee).map((i) => ({ issue: i, reason: "no assignee" }));
+      return open.filter((i) => !hasAssignee(i)).map((i) => ({ issue: i, reason: "no assignee" }));
     case "stale":
       return open
         .filter((i) => daysSince(i.updatedAt, now) > 7)
@@ -113,9 +130,9 @@ export function ruleHits(ruleId, issues, now = new Date()) {
     case "prOpen":
       return open.filter((i) => i.prStatus === "open").map((i) => ({ issue: i, reason: "PR open" }));
     case "noDocs":
-      return done.filter((i) => !i.hasDocs).map((i) => ({ issue: i, reason: "no docs link" }));
+      return done.filter((i) => i.hasDocs !== true).map((i) => ({ issue: i, reason: "no docs link" }));
     case "noEstimate":
-      return open.filter((i) => i.storyPoints == null).map((i) => ({ issue: i, reason: "no estimate" }));
+      return open.filter((i) => !hasEstimate(i)).map((i) => ({ issue: i, reason: "no estimate" }));
     default:
       return [];
   }
@@ -165,7 +182,7 @@ function scoreCore(release, now = new Date()) {
   const score = Math.max(0, Math.min(100, 100 - totalPenalty));
   const { grade, verdict, color } = gradeFor(score);
 
-  // Blockers first, then by penalty weight — the actions a lead should take.
+  // Sorted by penalty weight — biggest point loss first.
   const actions = breakdown
     .filter((b) => b.penalty > 0)
     .sort((a, b) => b.penalty - a.penalty)
@@ -198,13 +215,13 @@ function scoreCore(release, now = new Date()) {
     // so the report says so instead of hiding it.
     dataQuality: {
       withEstimatePct: open.length
-        ? Math.round((open.filter((i) => i.storyPoints != null).length / open.length) * 100)
+        ? Math.round((open.filter(hasEstimate).length / open.length) * 100)
         : 100,
       withDueDatePct: open.length
         ? Math.round((open.filter((i) => i.dueDate).length / open.length) * 100)
         : 100,
       doneWithDocsPct: done.length
-        ? Math.round((done.filter((i) => i.hasDocs).length / done.length) * 100)
+        ? Math.round((done.filter((i) => i.hasDocs === true).length / done.length) * 100)
         : 100,
     },
     breakdown,
@@ -246,7 +263,7 @@ export function analyzeDependencies(issues) {
   const dependentsOf = new Map();
   for (const issue of list) {
     if (isDone(issue)) continue;
-    const blockers = (issue.blockedBy ?? []).filter((k) => {
+    const blockers = blockedByOf(issue).filter((k) => {
       const b = byKey.get(k);
       return b && !isDone(b);
     });
@@ -299,16 +316,23 @@ export function analyzeDependencies(issues) {
   for (const key of blockersOf.keys()) if (!state.has(key)) visit(key);
 
   // Longest blocking chain (dependent -> ... -> root), cycle-safe.
+  // Memoised DFS: without the memo a diamond-shaped graph re-walks
+  // exponentially many paths (500 fetched issues would hang the panel).
+  // Nodes on the current stack are skipped, so cycles terminate; a
+  // self-block yields chain [key], not [key, key].
   const memo = new Map();
   const chainFrom = (key, seen) => {
-    if (memo.has(key) && !seen.size) return memo.get(key);
+    const cached = memo.get(key);
+    // A cached chain is reusable unless it passes through an ancestor
+    // of the current walk (possible only inside a cycle).
+    if (cached && !cached.some((k) => seen.has(k))) return cached;
     let best = [key];
     for (const b of blockersOf.get(key) ?? []) {
-      if (seen.has(b)) continue;
+      if (b === key || seen.has(b)) continue;
       const candidate = [key, ...chainFrom(b, new Set([...seen, key]))];
       if (candidate.length > best.length) best = candidate;
     }
-    if (!seen.size) memo.set(key, best);
+    if (!cached) memo.set(key, best);
     return best;
   };
   let longestChain = [];
@@ -331,7 +355,8 @@ export function analyzeDependencies(issues) {
       if (indegree.get(dep) === 0) queue.push(dep);
     }
   }
-  for (const k of involved) if (!unblockOrder.includes(k)) unblockOrder.push(k);
+  const ordered = new Set(unblockOrder);
+  for (const k of involved) if (!ordered.has(k)) unblockOrder.push(k);
 
   return {
     rootBlockers,
@@ -343,7 +368,7 @@ export function analyzeDependencies(issues) {
 
 /** What "fixing" a rule means, applied to a copy of the issue. */
 const FIXES = {
-  blocked: (i) => ({ ...i, status: "In Progress", labels: (i.labels ?? []).filter((l) => String(l).toLowerCase() !== "blocked"), blockedBy: [] }),
+  blocked: (i) => ({ ...i, status: "In Progress", labels: asArray(i.labels).filter((l) => String(l).trim().toLowerCase() !== "blocked"), blockedBy: [] }),
   overdue: (i, now) => ({ ...i, dueDate: new Date(now.getTime() + 7 * 86_400_000).toISOString() }),
   review: (i) => ({ ...i, status: "In Progress", prStatus: i.prStatus === "changes" ? "approved" : i.prStatus }),
   highPriority: (i) => ({ ...i, status: "Done", statusCategory: "done" }),

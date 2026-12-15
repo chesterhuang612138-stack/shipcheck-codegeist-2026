@@ -38,3 +38,11 @@ footer { max-width: 960px; margin: 0 auto; padding: 0 16px 32px; color: #5e6c84;
 
 .alerts { display: flex; flex-direction: column; gap: 8px; }
 .alert { background: #ffebe6; border-left: 4px solid #de350b; padding: 10px 12px; border-radius: 4px; font-size: 14px; line-height: 1.45; }
+
+table { display: block; overflow-x: auto; }
+:focus-visible { outline: 2px solid #0747a6; outline-offset: 2px; }
+@media (max-width: 640px) {
+  .top h1 { font-size: 21px; }
+  .picker select { min-width: 0; width: 100%; }
+  .picker { width: 100%; }
+}

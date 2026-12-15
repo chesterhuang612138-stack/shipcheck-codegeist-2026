@@ -59,6 +59,12 @@ until someone breaks the loop. A blocker link to a finished issue no
 longer counts as blocked, and custom workflow statuses ("Shipped",
 "Verified") are recognised through Jira's status category.
 
+Every report also carries data-completeness percentages (estimates,
+due dates, docs links) — when estimate coverage is thin, ShipCheck
+says to treat the score as a floor, not a promise, and a release over
+500 issues is flagged as scored on its 500 most recently updated
+issues rather than silently presented as whole.
+
 ShipCheck lives where the work is: a Jira issue panel, a Jira project
 page, and a Rovo agent that answers "Can we ship this release?" and
 "What's the fastest path to shippable?" from live Jira context, quoting
@@ -74,7 +80,7 @@ with four GET actions, `rovo:mcp` module) reading live Jira data via
 paginated JQL search — as the viewing user first, then as the app,
 read-only scopes only. The scoring engine is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, a standalone
-zero-dependency demo, and a 27-test suite, so the numbers in the video
+zero-dependency demo, and a 34-test suite, so the numbers in the video
 are the numbers the installed app computes. No Atlassian account handy?
 `npm test` and `npm run demo` in the repo run the same engine.
 
@@ -122,7 +128,7 @@ module wired to four real GET actions), MCP (the same actions exposed
 through `rovo:mcp`), and the Teamwork Graph (the release mapped to
 goal/work/people/decision nodes and edges). The deterministic scoring
 engine, fastest-path simulation and dependency analysis are covered by
-27 automated tests. Deployed to production and installed on a live Jira
+34 automated tests. Deployed to production and installed on a live Jira
 Cloud site; judges install from the installation link.
 
 ## Instructions for judges (paste into Devpost "testing instructions")
@@ -147,7 +153,7 @@ Cloud site; judges install from the installation link.
    are exposed via the app's `rovo:mcp` module; a site admin can enable
    external exposure in Atlassian Administration, then connect an MCP
    client to `https://mcp.atlassian.com/forge/<appId>`.
-6. No Atlassian account handy? `npm test` (27 tests) and `npm run demo`
+6. No Atlassian account handy? `npm test` (34 tests) and `npm run demo`
    in the GitHub repo run the identical engine standalone, including
    the fastest-path simulation and dependency-cycle detection.
 

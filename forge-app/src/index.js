@@ -8,10 +8,13 @@ import { toShipCheckIssue } from "./mapping.js";
 const FIELDS =
   "summary,issuetype,status,priority,assignee,updated,labels,duedate,issuelinks,customfield_10016";
 
-/** One paginated JQL search (cursor-based /search/jql, up to 500 issues). */
+/** One paginated JQL search (cursor-based /search/jql, up to 500 issues).
+ * Returns { issues, truncated } — truncated is surfaced to the UI/agent
+ * instead of silently scoring a partial release as if it were whole. */
 async function searchJql(client, jql, fields = FIELDS) {
   const issues = [];
   let nextPageToken;
+  const seenTokens = new Set();
   for (let page = 0; page < 5; page++) {
     // NOTE: `route` percent-encodes interpolated query values itself.
     // Pre-encoding with encodeURIComponent double-encodes (Jira then sees
@@ -33,10 +36,12 @@ async function searchJql(client, jql, fields = FIELDS) {
     }
     const data = await res.json();
     issues.push(...(data.issues ?? []).map(toShipCheckIssue));
-    if (data.isLast || !data.nextPageToken) break;
+    if (data.isLast || !data.nextPageToken) return { issues, truncated: false };
+    if (seenTokens.has(data.nextPageToken)) break; // cursor loop: stop, don't duplicate
+    seenTokens.add(data.nextPageToken);
     nextPageToken = data.nextPageToken;
   }
-  return issues;
+  return { issues, truncated: true };
 }
 
 /**
@@ -48,47 +53,59 @@ async function searchJql(client, jql, fields = FIELDS) {
  */
 async function fetchIssues(jql) {
   let lastError = null;
+  let anySuccess = false;
   for (const client of [api.asUser(), api.asApp()]) {
     try {
-      const issues = await searchJql(client, jql);
-      if (issues.length > 0) return issues;
+      const result = await searchJql(client, jql);
+      anySuccess = true;
+      if (result.issues.length > 0) return result;
     } catch (err) {
       lastError = err;
     }
   }
-  if (lastError) throw lastError;
-  return [];
+  // One identity answering "no issues" is a real answer, not an error:
+  // only surface the error when every identity failed.
+  if (lastError && !anySuccess) throw lastError;
+  return { issues: [], truncated: false };
 }
 
 /** Build JQL from structured inputs — never interpolate raw user text. */
 function buildJql(payload) {
-  if (payload?.jql) return payload.jql;
-  if (!payload?.projectKey) return null;
-  const projectKey = String(payload.projectKey).trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9_]*$/.test(projectKey))
-    throw new Error(`Invalid Jira project key: ${payload.projectKey}`);
-  let jql = `project = ${projectKey}`;
-  if (payload.version) {
-    const version = String(payload.version).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    jql += ` AND fixVersion = "${version}"`;
+  if (payload?.jql) return String(payload.jql);
+  const clauses = [];
+  if (payload?.projectKey) {
+    const projectKey = String(payload.projectKey).trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]*$/.test(projectKey))
+      throw new Error(`Invalid Jira project key: ${payload.projectKey}`);
+    clauses.push(`project = ${projectKey}`);
   }
-  return `${jql} ORDER BY updated DESC`;
+  if (payload?.version) {
+    const raw = String(payload.version).trim();
+    if (/[\u0000-\u001f]/.test(raw)) throw new Error("Invalid fix version name");
+    const version = raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    clauses.push(`fixVersion = "${version}"`);
+  }
+  if (!clauses.length) return null;
+  return `${clauses.join(" AND ")} ORDER BY updated DESC`;
 }
 
 async function loadRelease(payload) {
-  if (payload?.useSample || (!payload?.jql && !payload?.projectKey))
-    return { release: FALLBACK_RELEASE, demo: true };
+  if (payload?.useSample || (!payload?.jql && !payload?.projectKey && !payload?.version))
+    return { release: FALLBACK_RELEASE, demo: true, truncated: false };
   const jql = buildJql(payload);
-  if (!jql) throw new Error("getReadiness needs jql, or projectKey (+ version)");
-  const issues = await fetchIssues(jql);
-  if (issues.length === 0) return { release: FALLBACK_RELEASE, demo: true };
+  if (!jql) throw new Error("getReadiness needs jql, projectKey, or version");
+  const { issues, truncated } = await fetchIssues(jql);
+  if (issues.length === 0) return { release: FALLBACK_RELEASE, demo: true, truncated: false };
   return {
     release: {
-      key: payload.version ?? payload.projectKey ?? "JIRA",
-      name: payload.version ?? `Project ${payload.projectKey}`,
+      key: payload.version ?? payload.projectKey ?? "JQL",
+      name:
+        payload.version ??
+        (payload.projectKey ? `Project ${payload.projectKey}` : "JQL release"),
       issues,
     },
     demo: false,
+    truncated,
   };
 }
 
@@ -103,8 +120,8 @@ const resolver = new Resolver();
  */
 resolver.define("getReadiness", async ({ payload }) => {
   try {
-    const { release, demo } = await loadRelease(payload);
-    return { demo, ...scoreRelease(release) };
+    const { release, demo, truncated } = await loadRelease(payload);
+    return { demo, truncated, ...scoreRelease(release) };
   } catch (err) {
     // Never show a blank panel to a judge: fall back to sample data, flagged.
     return { demo: true, error: String(err?.message ?? err), ...scoreRelease(FALLBACK_RELEASE) };
@@ -113,8 +130,12 @@ resolver.define("getReadiness", async ({ payload }) => {
 
 /** getTeamworkGraph({ jql?, projectKey?, version? }) — same scoping, graph view. */
 resolver.define("getTeamworkGraph", async ({ payload }) => {
-  const { release } = await loadRelease(payload);
-  return toTeamworkGraph(release);
+  try {
+    const { release, demo, truncated } = await loadRelease(payload);
+    return { demo, truncated, ...toTeamworkGraph(release) };
+  } catch (err) {
+    return { demo: true, error: String(err?.message ?? err), ...toTeamworkGraph(FALLBACK_RELEASE) };
+  }
 });
 
 export const handler = resolver.getDefinitions();
@@ -125,10 +146,13 @@ export const handler = resolver.getDefinitions();
  * With no projectKey/jql they score the flagged demo release, so a judge
  * can try the agent before creating any Jira issues.
  */
-function summarise(report, demo) {
+const capKeys = (keys, n = 6) =>
+  keys.length > n ? `${keys.slice(0, n).join(", ")} +${keys.length - n} more` : keys.join(", ");
+
+function summarise(report, demo, truncated = false) {
   const top = report.actions
     .slice(0, 3)
-    .map((a) => `${a.label} (-${a.penalty} pts: ${a.keys.join(", ")})`)
+    .map((a) => `${a.label} (-${a.penalty} pts: ${capKeys(a.keys)})`)
     .join("; ");
   const fp = report.fastestPath;
   const path =
@@ -139,7 +163,7 @@ function summarise(report, demo) {
       : "";
   const deps = report.dependencies;
   const depNote = deps?.cycles?.length
-    ? ` Warning: dependency cycle ${deps.cycles[0].join(" -> ")} — that work can never start until someone breaks the loop.`
+    ? ` Warning: dependency cycle ${capKeys(deps.cycles[0], 8).replaceAll(", ", " -> ")} — that work can never start until someone breaks the loop.`
     : deps?.rootBlockers?.length
       ? ` Root blocker: ${deps.rootBlockers[0].key} holds up ${deps.rootBlockers[0].transitiveDependents} issue(s).`
       : "";
@@ -153,15 +177,18 @@ function summarise(report, demo) {
     depNote +
     (report.dataQuality && report.dataQuality.withEstimatePct < 50
       ? ` Note: only ${report.dataQuality.withEstimatePct}% of open work has an estimate, so treat the score as a floor, not a promise.`
+      : "") +
+    (truncated
+      ? " Note: scored the 500 most recently updated issues; the release has more."
       : "")
   );
 }
 
 export async function getReleaseReadinessAction(payload) {
   try {
-    const { release, demo } = await loadRelease(payload ?? {});
+    const { release, demo, truncated } = await loadRelease(payload ?? {});
     const report = scoreRelease(release);
-    return { demo, summary: summarise(report, demo), ...report };
+    return { demo, truncated, summary: summarise(report, demo, truncated), ...report };
   } catch (err) {
     const report = scoreRelease(FALLBACK_RELEASE);
     return { demo: true, error: String(err?.message ?? err), summary: summarise(report, true), ...report };
@@ -169,9 +196,9 @@ export async function getReleaseReadinessAction(payload) {
 }
 
 export async function listReleaseBlockersAction(payload) {
-  const { demo, summary, topBlockers, actions, score, verdict, dependencies } =
+  const { demo, truncated, summary, topBlockers, actions, score, verdict, dependencies } =
     await getReleaseReadinessAction(payload);
-  return { demo, summary, score, verdict, blockers: topBlockers, actions, dependencies };
+  return { demo, truncated, summary, score, verdict, blockers: topBlockers, actions, dependencies };
 }
 
 /**
@@ -180,17 +207,18 @@ export async function listReleaseBlockersAction(payload) {
  * gains ("clear the review queue: +10, score 65 -> 75, grade C -> B").
  */
 export async function getFastestPathAction(payload) {
-  const { demo, summary, score, grade, verdict, fastestPath, dependencies } =
+  const { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies } =
     await getReleaseReadinessAction(payload);
-  return { demo, summary, score, grade, verdict, fastestPath, dependencies };
+  return { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies };
 }
 
 export async function getTeamworkGraphAction(payload) {
   try {
-    const { release, demo } = await loadRelease(payload ?? {});
+    const { release, demo, truncated } = await loadRelease(payload ?? {});
     const graph = toTeamworkGraph(release);
     return {
       demo,
+      truncated,
       summary:
         `${demo ? "[Demo data] " : ""}${release.name}: ${graph.nodes.length} nodes ` +
         `(goal/work/people/decision), ${graph.edges.length} edges.`,

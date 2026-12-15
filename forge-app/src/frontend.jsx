@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ForgeReconciler, {
   Badge,
   Box,
@@ -35,13 +35,21 @@ const App = () => {
     context?.extension?.project?.key ?? context?.extension?.issue?.key?.split("-")[0];
   const version = context?.extension?.issue?.fields?.fixVersions?.[0]?.name;
 
+  const requestSeq = useRef(0);
   const load = () => {
+    const seq = ++requestSeq.current;
     setRefreshing(true);
     setError(null);
     invoke("getReadiness", { projectKey, version })
-      .then(setReport)
-      .catch((e) => setError(String(e?.message ?? e)))
-      .finally(() => setRefreshing(false));
+      .then((r) => {
+        if (requestSeq.current === seq) setReport(r); // ignore stale responses
+      })
+      .catch((e) => {
+        if (requestSeq.current === seq) setError(String(e?.message ?? e));
+      })
+      .finally(() => {
+        if (requestSeq.current === seq) setRefreshing(false);
+      });
   };
 
   useEffect(load, [projectKey, version]);
@@ -54,8 +62,8 @@ const App = () => {
     );
   if (!report) return <Text>Scoring release readiness…</Text>;
 
-  const tone =
-    report.color === "green" ? "success" : report.color === "amber" ? "inprogress" : "removed";
+  const capKeys = (keys, n = 8) =>
+    keys.length > n ? `${keys.slice(0, n).join(", ")} +${keys.length - n} more` : keys.join(", ");
   const banner =
     report.color === "green" ? "success" : report.color === "amber" ? "warning" : "error";
   const fp = report.fastestPath;
@@ -83,8 +91,18 @@ const App = () => {
       {report.demo && (
         <SectionMessage appearance="information" title="Demo data">
           <Text>
-            Jira returned no issues for this scope, so this is flagged sample data. Add real
-            issues to the project and re-score to see live numbers.
+            {report.error
+              ? `Live Jira data could not be loaded (${report.error}), so this is flagged sample data.`
+              : "Jira returned no issues for this scope, so this is flagged sample data. Add real issues to the project and re-score to see live numbers."}
+          </Text>
+        </SectionMessage>
+      )}
+
+      {report.truncated && (
+        <SectionMessage appearance="warning" title="Large release — partial score">
+          <Text>
+            Scored the 500 most recently updated issues; this release has more, so treat the
+            score as covering recent work only.
           </Text>
         </SectionMessage>
       )}
@@ -92,7 +110,7 @@ const App = () => {
       {deps?.cycles?.length > 0 && (
         <SectionMessage appearance="error" title="Dependency cycle — this work can never start">
           <Text>
-            {deps.cycles.map((c) => c.join(" → ")).join(" · ")}. Break the loop: descope or
+            {deps.cycles.map((c) => capKeys(c, 10).replaceAll(", ", " → ")).join(" · ")}. Break the loop: descope or
             re-sequence one link.
           </Text>
         </SectionMessage>
@@ -101,7 +119,7 @@ const App = () => {
         <Text>
           Root blocker: {deps.rootBlockers[0].key} ({deps.rootBlockers[0].summary}) holds up{" "}
           {deps.rootBlockers[0].transitiveDependents} issue(s). Unblock order:{" "}
-          {deps.unblockOrder.join(" → ")}.
+          {capKeys(deps.unblockOrder, 10).replaceAll(", ", " → ")}.
         </Text>
       )}
 
@@ -113,7 +131,7 @@ const App = () => {
               <Inline key={`${s.rule}-${idx}`} space="space.100" alignBlock="center">
                 <Badge appearance="primary">{idx + 1}</Badge>
                 <Text>
-                  {s.fix} ({s.keys.join(", ")}) — +{s.gain} pts → {s.scoreAfter}/100, grade{" "}
+                  {s.fix} ({capKeys(s.keys)}) — +{s.gain} pts → {s.scoreAfter}/100, grade{" "}
                   {s.gradeAfter}
                 </Text>
               </Inline>
@@ -137,7 +155,7 @@ const App = () => {
                 <Inline space="space.100" alignBlock="center">
                   <Lozenge appearance="removed">−{a.penalty} pts</Lozenge>
                   <Text>
-                    {a.label}: {a.action} ({a.keys.join(", ")})
+                    {a.label}: {a.action} ({capKeys(a.keys)})
                   </Text>
                 </Inline>
               </Box>
@@ -158,7 +176,7 @@ const App = () => {
                 <Lozenge appearance={tone}>−{b.penalty}</Lozenge>
                 <Text>
                   {b.label} ({b.count} issue{b.count === 1 ? "" : "s"}):{" "}
-                  {b.issues.map((i) => i.key).join(", ")}
+                  {capKeys(b.issues.map((i) => i.key))}
                 </Text>
               </Inline>
               <ProgressBar
