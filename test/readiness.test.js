@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { scoreRelease, gradeFor, ruleHits, simulateFixes, scoreConfidence, issueFocus } from "../src/readiness.js";
+import { scoreRelease, gradeFor, ruleHits, simulateFixes, scoreConfidence, issueFocus, analyzeDependencies, ownerLoad, fastestPath, releaseNotes } from "../src/readiness.js";
 import { toTeamworkGraph } from "../src/graph.js";
 import { SCENARIOS, materialise } from "../src/sample-data.js";
 
@@ -489,4 +489,159 @@ test("release notes flatten hostile summaries instead of breaking Markdown", () 
   ] }, NOW);
   assert.ok(!r.releaseNotes.includes("\n## fake heading"));
   assert.ok(r.releaseNotes.includes("line one ## fake heading"));
+});
+
+
+// --- Round 8 hardening (2026-12-15): boundary cases found by audit ---
+
+test("prStatus matching is case-insensitive", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", prStatus: "Open" }),
+    issue({ key: "T-2", prStatus: " CHANGES " }),
+  ] }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "prOpen").count, 1);
+  assert.equal(r.breakdown.find((b) => b.id === "review").count, 1);
+});
+
+test("impossible calendar due dates are not overdue", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", dueDate: "2026-02-30" }),
+    issue({ key: "T-2", dueDate: "2026-13-01" }),
+    issue({ key: "T-3", dueDate: "2026-12-01" }),
+  ] }, NOW);
+  assert.deepEqual(r.breakdown.find((b) => b.id === "overdue").issues.map((i) => i.key), ["T-3"]);
+});
+
+test("issue focus does not claim to block Done dependents", () => {
+  const release = { key: "X", name: "x", issues: [
+    issue({ key: "T-1" }),
+    issue({ key: "T-2", status: "Done", blockedBy: ["T-1"] }),
+    issue({ key: "T-3", blockedBy: ["T-1"] }),
+  ] };
+  assert.deepEqual(issueFocus(release, "T-1", NOW).blocks, ["T-3"]);
+});
+
+test("graph drops self-dependency edges", () => {
+  const g = toTeamworkGraph({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", blockedBy: ["T-1", "EXT-1"] }),
+  ] });
+  assert.ok(!g.edges.some((e) => e.from === e.to));
+  assert.ok(g.edges.some((e) => e.to === "work:EXT-1" && e.type === "DEPENDS_ON"));
+});
+
+test("graph person ids do not collide on punctuation", () => {
+  const g = toTeamworkGraph({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", assignee: "Sam Lee" }),
+    issue({ key: "T-2", assignee: "sam-lee" }),
+  ] });
+  assert.equal(g.counts.person, 2);
+  assert.equal(new Set(g.nodes.filter((n) => n.type === "person").map((n) => n.id)).size, 2);
+});
+
+test("graph dedupes duplicate issue keys in edges too", () => {
+  const g = toTeamworkGraph({ key: "X", name: "x", issues: [
+    issue({ key: "T-1" }), issue({ key: "T-1" }),
+  ] });
+  assert.equal(g.counts.work, 1);
+  assert.equal(g.edges.filter((e) => e.type === "PART_OF").length, 1);
+});
+
+test("dependency analysis ignores duplicate rows", () => {
+  const deps = analyzeDependencies([
+    issue({ key: "T-1" }),
+    issue({ key: "T-2", blockedBy: ["T-1"] }),
+    issue({ key: "T-2", blockedBy: ["T-1"] }),
+  ]);
+  assert.equal(deps.rootBlockers[0].directDependents, 1);
+});
+
+test("owner load ignores duplicate rows", () => {
+  const load = ownerLoad([issue({ key: "T-1" }), issue({ key: "T-1" })], NOW);
+  assert.equal(load.owners[0].open, 1);
+});
+
+test("release notes dedupe duplicate shipped rows on direct call", () => {
+  const release = { key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "Done" }), issue({ key: "T-1", status: "Done" }),
+  ] };
+  const notes = releaseNotes(release, scoreRelease(release, NOW));
+  assert.match(notes, /## Shipped \(1\)/);
+});
+
+test("jira mapping: junk story-points field falls back to points label", () => {
+  const mapped = toShipCheckIssue({ key: "A-1", fields: {
+    summary: "a", customfield_10016: "3 pts", labels: ["points:5"],
+  } });
+  assert.equal(mapped.storyPoints, 5);
+});
+
+test("jira mapping survives non-array issuelinks and non-string assignee", () => {
+  const mapped = toShipCheckIssue({ key: "A-1", fields: {
+    summary: "a", issuelinks: { nope: true }, assignee: { displayName: 42 },
+  } });
+  assert.equal(mapped.hasDocs, false);
+  assert.deepEqual(mapped.blockedBy, []);
+  assert.equal(mapped.assignee, null);
+});
+
+test("score never drops below zero under every rule at cap", () => {
+  const issues = Array.from({ length: 30 }, (_, n) => issue({
+    key: `T-${n}`, status: "Blocked", priority: "Highest", assignee: null,
+    updatedAt: "2026-11-01T10:00:00-05:00", prStatus: "changes",
+    storyPoints: null, dueDate: "2026-12-01", blockedBy: ["EXT-1"],
+  }));
+  const r = scoreRelease({ key: "X", name: "x", issues }, NOW);
+  assert.ok(r.score >= 0);
+  assert.equal(r.grade, "D");
+});
+
+test("fastest path projected score matches a real re-score of its steps", () => {
+  const release = { key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "Blocked", labels: ["blocked"] }),
+    issue({ key: "T-2", assignee: null, storyPoints: null }),
+  ] };
+  const fp = fastestPath(release, NOW);
+  const sim = simulateFixes(release, fp.steps.map((s) => s.rule), NOW);
+  assert.equal(sim.projectedScore, fp.projectedScore);
+});
+
+test("simulateFixes dedupes repeated rule ids", () => {
+  const release = { key: "X", name: "x", issues: [issue({ key: "T-1", assignee: null })] };
+  const sim = simulateFixes(release, ["unassigned", "unassigned"], NOW);
+  assert.equal(sim.steps.length, 1);
+});
+
+test("confidence band stays inside 0-100 at the extremes", () => {
+  const thin = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", storyPoints: null, dueDate: null }),
+  ] }, NOW);
+  assert.ok(thin.confidence.bandLow >= 0 && thin.confidence.bandHigh <= 100);
+  assert.equal(scoreConfidence(null).label, "low");
+});
+
+test("stale rule boundary: exactly 7 days is not stale, 8 is", () => {
+  const at = (d) => issue({ key: "T-1", updatedAt: d });
+  assert.equal(ruleHits("stale", [at("2026-11-29T16:00:00-05:00")], NOW).length, 0);
+  assert.equal(ruleHits("stale", [at("2026-11-28T16:00:00-05:00")], NOW).length, 1);
+});
+
+test("frontend warns when scope is empty instead of implying ship it", () => {
+  const jsx = readFileSync(new URL("../forge-app/src/frontend.jsx", import.meta.url), "utf8");
+  assert.match(jsx, /report\.empty/);
+  assert.match(jsx, /Nothing in scope yet/);
+});
+
+test("agent summary only names a bottleneck when work is blocked or high", () => {
+  const idx = readFileSync(new URL("../forge-app/src/index.js", import.meta.url), "utf8");
+  assert.match(idx, /bottleneck\.blocked > 0 \|\| report\.ownerLoad\.bottleneck\.highPriority > 0/);
+});
+
+
+test("fetch never escalates from empty asUser result to asApp", () => {
+  const idx = readFileSync(new URL("../forge-app/src/index.js", import.meta.url), "utf8");
+  assert.match(idx, /allowAppFallback/);
+  assert.ok(!idx.includes("Whichever\n * identity returns real issues wins"));
+  // Resolver (panel) must not pass the fallback flag.
+  const resolverBlock = idx.slice(idx.indexOf('resolver.define("getReadiness"'), idx.indexOf('resolver.define("getTeamworkGraph"'));
+  assert.ok(!resolverBlock.includes("allowAppFallback: true"));
 });

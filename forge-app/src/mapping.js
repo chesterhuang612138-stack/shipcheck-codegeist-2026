@@ -26,16 +26,20 @@ export function toShipCheckIssue(j) {
     ["pr-merged", "pr-approved", "pr-changes", "pr-open"].find((l) => labels.includes(l))?.slice(3) ??
     "none";
   const pointsLabel = labels.find((l) => /^points:\d+(\.\d+)?$/.test(l));
-  const rawPoints =
+  const fieldPoints =
     typeof f.customfield_10016 === "number" || typeof f.customfield_10016 === "string"
       ? Number(f.customfield_10016)
-      : pointsLabel
-        ? Number(pointsLabel.split(":")[1])
-        : null;
+      : NaN;
+  // A junk field value ("3 pts", "") must not mask a valid points label.
+  const rawPoints = Number.isFinite(fieldPoints) && fieldPoints > 0
+    ? fieldPoints
+    : pointsLabel
+      ? Number(pointsLabel.split(":")[1])
+      : null;
   const storyPoints = rawPoints !== null && Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : null;
   const hasDocs =
     labels.includes("docs") ||
-    (f.issuelinks ?? []).some((link) =>
+    (Array.isArray(f.issuelinks) ? f.issuelinks : []).some((link) =>
       String(link.type?.name ?? "").toLowerCase().includes("confluence"),
     );
   return {
@@ -47,7 +51,7 @@ export function toShipCheckIssue(j) {
     // their category says so — the engine trusts this over the name.
     statusCategory: f.status?.statusCategory?.key ?? null,
     priority: String(f.priority?.name ?? "Medium").trim() || "Medium",
-    assignee: f.assignee?.displayName?.trim() || null,
+    assignee: typeof f.assignee?.displayName === "string" ? f.assignee.displayName.trim() || null : null,
     updatedAt: f.updated ?? null,
     labels,
     prStatus,

@@ -1,10 +1,12 @@
 # ShipCheck — demo video script (< 5 minutes, public YouTube)
 
-> **Status: v3 submitted** — `demo-video-v3.mp4`, 111 seconds, Public:
-> https://youtu.be/MIg_r3DRnSM (American-accent narration, burned-in
-> captions; link in the Devpost submission). v1 (86 s,
-> https://youtu.be/v5OLPyIFDnQ) superseded. The shot list below is the
-> original plan; v3 follows the 8-scene structure noted at the end.
+> **Status: v4 submitted** — `demo-video-v4.mp4`, 81 seconds, Public:
+> https://youtu.be/xe_RVSXfyCk (American-accent narration, burned-in
+> captions; link in the Devpost submission). v3 (111 s,
+> https://youtu.be/MIg_r3DRnSM) superseded. The shot list below is the
+> original plan; v4 follows the 9-scene structure noted at the end.
+> Note: v4 closing says 47 tests; suite is now 66 — v5 re-record of the
+> closing scene is the remaining sync item before the deadline.
 
 ## Shot list
 
@@ -18,16 +20,16 @@
 | 5 | 3:20–3:55 | Jira (if Forge is installed): issue panel + project page. If not installed: show `forge-app/` code briefly + say the install link is in the submission. | "In Jira, ShipCheck lives where the work is — an issue panel and a project page, reading live Jira data. [If not installed: The Forge app is in the repo; the installation link for judges is in the Devpost submission.]" |
 | 6 | 3:55–4:10 | Title card + repo/Devpost link on screen. | "ShipCheck: one score, every point explained, so teams ship with confidence. Built on Forge for Codegeist 2026." |
 
-## v2/v3 re-record (done, v3 submitted)
+## v2/v3 re-record (done; v3 since superseded by v4)
 
 `demo-video-v3.mp4` (111s, American-accent narration; v2 visuals) shows Checkout v2.4's fastest path
 (27 → 91 in 5 steps), the what-if simulator, the blocked release's
 cycle warning, owner load, the release-notes draft and the Rovo/MCP
 surface, with narration and captions. Uploaded Public and swapped into
-Devpost 2026-12-15; the gallery now leads with a live-Jira capture
-(SHIP project, 84/B) instead of re-recording the video.
+Devpost 2026-12-15; the gallery leads with a live-Jira capture
+(SHIP project, 84/B), and v4 later re-recorded the video around it.
 
-## Recording checklist for Chester
+## Recording checklist (historical — v4 already recorded)
 
 1. `npm run demo` and open http://localhost:4173 (Chrome, 1280×800 or larger).
 2. Record screen + microphone (OBS / QuickTime / Loom — any is fine).
@@ -37,3 +39,12 @@ Devpost 2026-12-15; the gallery now leads with a live-Jira capture
 6. If the Forge app is installed by then, re-record shots 2–3 inside Jira —
    live Jira footage scores higher on "Technological Implementation" than the
    standalone demo.
+
+## v4 (2026-12-15, uploaded and submitted)
+
+`demo-video-v4.mp4`, 81 seconds, 1920×1080, American-accent narration
+(Helio), burned captions. Synced to v2.8.0: live Jira SHIP 84/B
+confidence high 100%, issue-panel "This issue" scene (SHIP-2 −12,
+worth +12 → 96/A), 47 automated tests in closing (suite since grown
+to 66; closing re-record pending). Uploaded Public and swapped into
+Devpost 2026-12-15.

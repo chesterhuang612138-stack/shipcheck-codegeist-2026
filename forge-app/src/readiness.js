@@ -56,6 +56,7 @@ export const labelsOf = (issue) => asArray(issue?.labels).map((l) => String(l).t
 export const blockedByOf = (issue) => [...new Set(asArray(issue?.blockedBy).map(String))];
 const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints) && i.storyPoints > 0;
 const hasAssignee = (i) => typeof i.assignee === "string" && i.assignee.trim().length > 0;
+const prStatusOf = (i) => String(i?.prStatus ?? "").trim().toLowerCase();
 
 /** Drop duplicate keys (pagination can repeat an issue updated mid-fetch)
  * and non-object rows, so one issue can never be scored twice. */
@@ -98,7 +99,7 @@ function isBlocked(issue, byKey = null) {
 function isInReview(issue) {
   // "In Review" / "Code Review" / "Reviewing" count; "Reviewed" does not.
   const status = String(issue?.status ?? "").toLowerCase();
-  return /\breview(ing)?\b/.test(status) || issue?.prStatus === "changes";
+  return /\breview(ing)?\b/.test(status) || prStatusOf(issue) === "changes";
 }
 
 /** Return the list of {issue, reason} hits for one rule. */
@@ -122,7 +123,14 @@ export function ruleHits(ruleId, issues, now = new Date()) {
         // "yesterday evening" in US timezones and would flag work due
         // today as overdue.
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due).trim());
-        if (m) return new Date(+m[1], +m[2] - 1, +m[3]).getTime() < today.getTime();
+        if (m) {
+          const d = new Date(+m[1], +m[2] - 1, +m[3]);
+          // Reject impossible dates (2026-02-30) instead of letting
+          // Date roll them into a different month and flagging them.
+          if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3])
+            return false;
+          return d.getTime() < today.getTime();
+        }
         const t = new Date(due).getTime();
         return !Number.isNaN(t) && t < today.getTime();
       };
@@ -142,7 +150,7 @@ export function ruleHits(ruleId, issues, now = new Date()) {
         .filter((i) => daysSince(i.updatedAt, now) > 7)
         .map((i) => ({ issue: i, reason: `no update for ${Math.floor(daysSince(i.updatedAt, now))}d` }));
     case "prOpen":
-      return open.filter((i) => i.prStatus === "open").map((i) => ({ issue: i, reason: "PR open" }));
+      return open.filter((i) => prStatusOf(i) === "open").map((i) => ({ issue: i, reason: "PR open" }));
     case "noDocs":
       return done.filter((i) => i.hasDocs !== true).map((i) => ({ issue: i, reason: "no docs link" }));
     case "noEstimate":
@@ -273,7 +281,7 @@ export const ACTION_TEXT = {
  * unblock in (blockers before the work waiting on them).
  */
 export function analyzeDependencies(issues) {
-  const list = Array.isArray(issues) ? issues : [];
+  const list = normalizeIssues(issues);
   const byKey = new Map(list.map((i) => [i.key, i]));
   // Edge dependent -> blockers, only for open work blocked by open work
   // inside this release. Done blockers and external links are excluded
@@ -389,7 +397,7 @@ export function analyzeDependencies(issues) {
 const FIXES = {
   blocked: (i) => ({ ...i, status: "In Progress", labels: asArray(i.labels).filter((l) => String(l).trim().toLowerCase() !== "blocked"), blockedBy: [] }),
   overdue: (i, now) => ({ ...i, dueDate: new Date(now.getTime() + 7 * 86_400_000).toISOString() }),
-  review: (i) => ({ ...i, status: "In Progress", prStatus: i.prStatus === "changes" ? "approved" : i.prStatus }),
+  review: (i) => ({ ...i, status: "In Progress", prStatus: prStatusOf(i) === "changes" ? "approved" : i.prStatus }),
   highPriority: (i) => ({ ...i, status: "Done", statusCategory: "done" }),
   unassigned: (i) => ({ ...i, assignee: "(assigned)" }),
   stale: (i, now) => ({ ...i, updatedAt: now.toISOString() }),
@@ -509,7 +517,7 @@ export function scoreConfidence(report) {
  * the most dangerous owner of all: nobody).
  */
 export function ownerLoad(issues, now = new Date()) {
-  const list = Array.isArray(issues) ? issues : [];
+  const list = normalizeIssues(issues);
   const blockedKeys = new Set(ruleHits("blocked", list, now).map((h) => h.issue.key));
   const overdueKeys = new Set(ruleHits("overdue", list, now).map((h) => h.issue.key));
   const rows = new Map();
@@ -591,8 +599,10 @@ export function issueFocus(release, issueKey, now = new Date()) {
       summary: byKey.get(k)?.summary ?? null,
       done: byKey.has(k) ? isDone(byKey.get(k)) : null,
     })),
+    // Only open dependents are actually held up; a Done dependent is
+    // history, not work this issue is still blocking.
     blocks: issues
-      .filter((i) => i.key !== issueKey && blockedByOf(i).includes(issueKey))
+      .filter((i) => i.key !== issueKey && !isDone(i) && blockedByOf(i).includes(issueKey))
       .map((i) => i.key),
   };
 }
@@ -603,7 +613,7 @@ export function issueFocus(release, issueKey, now = new Date()) {
  * into Confluence. Lists are capped so a 500-issue release stays readable.
  */
 export function releaseNotes(release, report) {
-  const issues = Array.isArray(release?.issues) ? release.issues : [];
+  const issues = normalizeIssues(release?.issues);
   const done = issues.filter(isDone);
   const blockedKeys = new Set(report?.topBlockers ?? []);
   const known = issues.filter((i) => !isDone(i) && blockedKeys.has(i.key));

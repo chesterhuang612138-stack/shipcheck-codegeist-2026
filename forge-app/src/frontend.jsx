@@ -21,8 +21,9 @@ import { invoke } from "@forge/bridge";
  * from hardcoded values — except the flagged demo fallback (see index.js).
  *
  * Layout, top to bottom, mirrors how a release lead reads it:
- * verdict banner -> score bar -> fastest path to shippable -> top
- * actions -> where the points went -> dependency warnings.
+ * verdict banner -> score bar -> confidence -> this issue (panel) ->
+ * demo/partial/cycle warnings -> root blocker -> fastest path ->
+ * top actions -> where the points went -> owner load -> release notes.
  */
 const App = () => {
   const context = useProductContext();
@@ -153,6 +154,15 @@ const App = () => {
             <Text>Blocking: {capKeys(report.issueFocus.blocks)} — unblocking this frees that work.</Text>
           )}
         </Stack>
+      )}
+
+      {report.empty && !report.demo && (
+        <SectionMessage appearance="information" title="Nothing in scope yet">
+          <Text>
+            No issues match this scope, so there is nothing to score. Add issues to the
+            project or fix version and re-score.
+          </Text>
+        </SectionMessage>
       )}
 
       {report.demo && (

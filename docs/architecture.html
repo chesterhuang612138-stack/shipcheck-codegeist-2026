@@ -17,12 +17,12 @@ h1{font-size:32px;margin:0 0 6px;letter-spacing:-.02em}.sub{color:#5e6c84;margin
 <p class="sub">One deterministic engine, three surfaces — the numbers in the video are the numbers the installed app computes.</p>
 <div class="flow">
   <div class="col">
-    <div class="card"><h2>Live Jira data</h2><p>Paginated JQL search via Forge <code>@forge/api</code> — as the viewing user first, then as the app. Read-only scopes only: <code>read:jira-work</code>, <code>read:jira-user</code>.</p><span class="tag">500-issue cap, flagged not hidden</span></div>
+    <div class="card"><h2>Live Jira data</h2><p>Paginated JQL search via Forge <code>@forge/api</code> — as the viewing user; app identity only for no-user-context agent calls. Read-only scopes only: <code>read:jira-work</code>, <code>read:jira-user</code>.</p><span class="tag">500-issue cap, flagged not hidden</span></div>
     <div class="card"><h2>Honest mapping</h2><p>Status category over status names, blocked-by direction per Atlassian's linking model, label fallbacks for PR state and story points — documented, unit-tested.</p></div>
   </div>
   <div class="arrow">→</div>
   <div class="col">
-    <div class="card hero"><h2>Scoring engine (pure, zero dependencies)</h2><p>9 capped rules · explainable breakdown · fastest-path simulation (real re-score per fix) · dependency graph: root blocker, longest chain, cycle detection · confidence band · owner load · release-notes draft.</p><span class="tag">47 automated tests</span></div>
+    <div class="card hero"><h2>Scoring engine (pure, zero dependencies)</h2><p>9 capped rules · explainable breakdown · fastest-path simulation (real re-score per fix) · dependency graph: root blocker, longest chain, cycle detection · confidence band · owner load · release-notes draft.</p><span class="tag">66 automated tests</span></div>
     <div class="card"><h2>Identical file everywhere</h2><p>The same <code>readiness.js</code> runs in the Forge app, the standalone demo and the test suite. A sync script + test enforce zero drift.</p></div>
   </div>
   <div class="arrow">→</div>

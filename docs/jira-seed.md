@@ -1,9 +1,14 @@
-# Real-Jira seed data (for live panel screenshot + Rovo check)
+# Real-Jira seed data (historical plan + actual outcome)
 
-Site: chesterhuang612138.atlassian.net (ShipCheck already installed,
-production, up-to-date). Create a project (suggested key `SHIP`) and
-these issues so the panel scores live data instead of the flagged demo
-fallback. Due dates are relative to the day you create them.
+> **Actual outcome (2026-12-15):** project `SHIP` was created on
+> chesterhuang612138.atlassian.net with 9 issues (SHIP-1…SHIP-9),
+> then completed with estimates (`points:<n>` labels), due dates and
+> assignees. Live score: **84/100 grade B, confidence high (100%),
+> plausible range 84–84, root blocker SHIP-1, fastest path +12 to
+> 96/A** — captured in `screenshots/00-live-jira-ship-84.png` and
+> leading the Devpost gallery. The table below is the original seed
+> plan kept for the record; it does not reproduce the final 84/B
+> state on its own.
 
 | Summary | Type | Priority | Assignee | Due | Labels | Status / links |
 |---|---|---|---|---|---|---|
@@ -20,12 +25,7 @@ fallback. Due dates are relative to the day you create them.
 Story points: set 3–5 on the assigned open issues, leave the two
 unassigned tasks unestimated (mirrors the demo's data-completeness story).
 
-Then:
-1. Open the project page "ShipCheck Release Readiness" — screenshot it
-   (live score, confidence, fastest path, owners, release notes).
-2. Open one issue — screenshot the "ShipCheck — can we ship?" panel.
-3. Rovo: ask the ShipCheck Release Agent "Can we ship project SHIP?",
-   "What is the fastest path to a shippable release for project SHIP?"
-   and "Draft the release notes for project SHIP" — screenshot one answer.
-4. Upload the best two screenshots to the Devpost gallery ahead of the
-   demo-dashboard captures.
+Done 2026-12-15: project page + SHIP-2 issue panel verified live;
+gallery screenshot uploaded. Rovo Chat had no entry point in the
+tenant (beta enabled, no UI), so no live Rovo screenshot exists —
+stated honestly in the submission.

@@ -10,7 +10,7 @@
 
 **Submitted to Codegeist 2026** (Apps for Software Teams):
 [Devpost project](https://devpost.com/software/shipcheck-release-readiness-for-jira-eum2ob) ·
-[111-second demo video](https://youtu.be/MIg_r3DRnSM) ·
+[81-second demo video](https://youtu.be/xe_RVSXfyCk) ·
 Forge app deployed to production and installed on a live Jira Cloud site;
 judges install from the installation link in the Devpost submission.
 
@@ -44,20 +44,24 @@ judges install from the installation link in the Devpost submission.
   missing estimates reads as a floor, not a promise. Releases over 500
   issues are scored on the 500 most recently updated and flagged as
   partial, never silently whole.
-- **What-if simulator.** Tick the fixes you are actually willing to do
-  and ShipCheck re-scores the release for real after each one
-  (`POST /api/simulate`), exact gains and knock-on effects included.
+- **What-if simulator (standalone demo + engine API).** Tick the fixes
+  you are actually willing to do and ShipCheck re-scores the release
+  for real after each one (`POST /api/simulate` in the demo),
+  exact gains and knock-on effects included.
 - **Who is carrying this release.** Owner load per assignee (open /
   high-priority / blocked / overdue / points, unassigned included) with
   the bottleneck owner named.
-- **Release-notes draft.** One click (or one Rovo question) turns the
+- **Release-notes draft.** In Jira, show the draft in the panel (or ask
+  Rovo) — it turns the
   report into Markdown release notes — shipped work, known blocked
   issues, verdict and confidence — ready to paste into Confluence.
 - **Where it lives:** a Jira **issue panel** ("ShipCheck — can we ship?")
   that leads with *this issue's* deductions, blockers and dependents, a
   Jira **project page** with the full breakdown, plus a **Rovo agent**
   ("Can we ship this release?") that answers from live Jira context.
-- **Teamwork Graph view:** the same release mapped to graph nodes —
+- **Teamwork Graph model:** the same release mapped to graph nodes —
+  visualised in the standalone demo, exposed in Forge via the
+  `getTeamworkGraph` resolver / MCP tool —
   goal / work / people / decision — and edges
   (`PART_OF` / `OWNS` / `BLOCKED_BY` / `DEPENDS_ON`).
 - **MCP tools:** `get_release_readiness`, `list_release_blockers`,
@@ -76,8 +80,8 @@ judges install from the installation link in the Devpost submission.
 | Category: Apps for Software Teams | Release readiness for dev teams: smarter triage, deployment awareness |
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
-| Demo video (< 5 min, public YouTube) | [111 seconds, public](https://youtu.be/MIg_r3DRnSM) — American-accent narration, captions burned in |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (47 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Demo video (< 5 min, public YouTube) | [81 seconds, public](https://youtu.be/xe_RVSXfyCk) — American-accent narration, captions burned in |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (66 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
@@ -86,9 +90,8 @@ confidence high, fastest path to 96/A), followed by demo-dashboard
 captures (messy release 27/D with fastest path and
 what-if simulator, clean release 100/A, blocked release with dependency
 cycle, owner load + release notes, Teamwork Graph + MCP, architecture) are in the
-Devpost submission gallery; run `npm run demo` to see the same
-dashboard live. (Screenshot/video binaries live in the Devpost gallery
-and on YouTube, not in this repo.)
+Devpost submission gallery (`screenshots/00-live-jira-ship-84.png` is
+the live capture); run `npm run demo` to see the same dashboard live.
 
 ## The scoring rules
 
@@ -109,7 +112,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 47 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 66 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -164,7 +167,7 @@ screen — it never pretends sample data is live data.
 | Bonus ($1,500 each, 6 winners per bonus) | Status |
 |---|---|
 | Best Agents — Rovo/Assignable agents | **Implemented** — `rovo:agent` with prompt + starters, wired to five real `action` modules (`get-release-readiness`, `list-release-blockers`, `get-fastest-path`, `get-teamwork-graph`, `get-release-notes`, all GET) whose handlers run the scoring engine on live Jira data. |
-| Best app with Atlassian MCP | **Implemented** — `rovo:mcp` module exposes the same five actions as MCP tools (endpoint `https://mcp.atlassian.com/forge/<appId>` after install; a site admin enables external exposure). The standalone demo mirrors them at `/mcp/tools` + `/mcp/invoke`. |
+| Best app with Atlassian MCP | **Implemented** — `rovo:mcp` module exposes the same five actions as MCP tools (endpoint `https://mcp.atlassian.com/forge/f8dd5786-669a-4a4d-b776-b1e77daa4ddb` after install; a site admin enables external exposure). The standalone demo mirrors them at `/mcp/tools` + `/mcp/invoke`. |
 | Best apps with Teamwork Graph integration | **Implemented** — `src/graph.js` maps any release to goal/work/people/decision nodes + edges; demo visualises it; Forge resolver `getTeamworkGraph` exposes it. Live TWG API calls need a tenant token at deploy time. |
 | Best Marketplace published app | **Not attempted** — Marketplace review takes time and is out of scope for this entry; skip it rather than fake it. |
 
@@ -176,19 +179,21 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 47 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 66 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
 - ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
   / `pr-merged`) because Jira issues don't carry Bitbucket PR state;
   docs linkage from a `docs` label or a Confluence-named issue link; story
   points from `customfield_10016` or a `points:<n>` label. Issues are
-  fetched as the viewing user first, then as the app, paginated to 500.
+  fetched as the viewing user (app identity only as a no-user-context
+  fallback for Rovo/MCP actions — an empty user result never escalates
+  to app-visible data), paginated to 500.
   If Jira returns no issues, the panel shows clearly flagged sample
   data instead of a blank screen — it never pretends sample data is
   live. The Teamwork Graph view is a graph-shaped model built from live
   Jira data, not live Teamwork Graph API calls.
-- 🎥 **Video:** [111 seconds, public on YouTube](https://youtu.be/MIg_r3DRnSM)
+- 🎥 **Video:** [81 seconds, public on YouTube](https://youtu.be/xe_RVSXfyCk)
   — demo footage + American-accent narration + captions.
 - 🖼️ **Real-Jira evidence:** the Devpost gallery leads with a live capture
   from the installed app on a real Jira Cloud site (SHIP project,
@@ -213,21 +218,22 @@ flowchart LR
 
 The engine (`src/readiness.js`) is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, the
-standalone demo and the test suite, so the numbers judges see in the
-video are the numbers the installed app computes.
+standalone demo and the test suite, so the scores judges see in the
+video are the scores the installed app computes (the video closing
+test count predates the current 66-test suite).
 
 ## Project structure
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (47 tests)
+├── test/                 # node:test suite (66 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
-│   └── src/              # index.js, frontend.jsx, sample.js + mirrored core
+│   └── src/              # index.js, frontend.jsx, mapping.js, sample.js + mirrored core
 ├── scripts/              # sync-forge-core.mjs (keeps Forge core identical)
-├── docs/                 # architecture.html (gallery architecture visual)
-├── screenshots/          # demo-dashboard captures (Devpost gallery; binaries not in git)
-├── demo-video-v3.mp4     # 111s demo video (YouTube submission; binary not in git)
+├── docs/                 # architecture.html, jira-seed.md
+├── screenshots/          # live-Jira + demo-dashboard captures (Devpost gallery)
+├── demo-video-v4.mp4     # 81s demo video (also public on YouTube)
 ├── LICENSE               # MIT
 ├── PRIVACY.md / SUPPORT.md  # for the Forge distribution form
 ├── README.md             # this file

@@ -45,28 +45,20 @@ async function searchJql(client, jql, fields = FIELDS) {
 }
 
 /**
- * Fetch as the viewing user first (panel/project page: respects their
- * project permissions), then as the app (Rovo actions may have no user
- * context, and the app identity sees what it was granted). Whichever
- * identity returns real issues wins; errors from one never mask the
- * other. Both empty -> caller falls back to flagged demo data.
+ * Fetch as the viewing user. An empty result is a real answer (the user
+ * may simply lack project permission) and must NOT trigger a retry as
+ * the app — that would leak app-visible issues to a user who cannot
+ * see the project. The app identity is only a fallback for Rovo/MCP
+ * actions running without a user context, where asUser throws; the
+ * panel/project-page resolver always has a user and never falls back.
  */
-async function fetchIssues(jql) {
-  let lastError = null;
-  let anySuccess = false;
-  for (const client of [api.asUser(), api.asApp()]) {
-    try {
-      const result = await searchJql(client, jql);
-      anySuccess = true;
-      if (result.issues.length > 0) return result;
-    } catch (err) {
-      lastError = err;
-    }
+async function fetchIssues(jql, { allowAppFallback = false } = {}) {
+  try {
+    return await searchJql(api.asUser(), jql);
+  } catch (err) {
+    if (!allowAppFallback) throw err;
+    return searchJql(api.asApp(), jql);
   }
-  // One identity answering "no issues" is a real answer, not an error:
-  // only surface the error when every identity failed.
-  if (lastError && !anySuccess) throw lastError;
-  return { issues: [], truncated: false };
 }
 
 /** Build JQL from structured inputs — never interpolate raw user text. */
@@ -89,12 +81,12 @@ function buildJql(payload) {
   return `${clauses.join(" AND ")} ORDER BY updated DESC`;
 }
 
-async function loadRelease(payload) {
+async function loadRelease(payload, opts) {
   if (payload?.useSample || (!payload?.jql && !payload?.projectKey && !payload?.version))
     return { release: FALLBACK_RELEASE, demo: true, truncated: false };
   const jql = buildJql(payload);
   if (!jql) throw new Error("getReadiness needs jql, projectKey, or version");
-  const { issues, truncated } = await fetchIssues(jql);
+  const { issues, truncated } = await fetchIssues(jql, opts);
   if (issues.length === 0) return { release: FALLBACK_RELEASE, demo: true, truncated: false };
   return {
     release: {
@@ -185,7 +177,8 @@ function summarise(report, demo, truncated = false) {
     (report.confidence
       ? ` Confidence ${report.confidence.label} (${report.confidence.confidence}%), plausible range ${report.confidence.bandLow}-${report.confidence.bandHigh}.`
       : "") +
-    (report.ownerLoad?.bottleneck
+    (report.ownerLoad?.bottleneck &&
+    (report.ownerLoad.bottleneck.blocked > 0 || report.ownerLoad.bottleneck.highPriority > 0)
       ? ` Bottleneck owner: ${report.ownerLoad.bottleneck.assignee} (${report.ownerLoad.bottleneck.open} open, ${report.ownerLoad.bottleneck.blocked} blocked).`
       : "")
   );
@@ -193,7 +186,7 @@ function summarise(report, demo, truncated = false) {
 
 export async function getReleaseReadinessAction(payload) {
   try {
-    const { release, demo, truncated } = await loadRelease(payload ?? {});
+    const { release, demo, truncated } = await loadRelease(payload ?? {}, { allowAppFallback: true });
     const report = scoreRelease(release);
     return { demo, truncated, summary: summarise(report, demo, truncated), ...report };
   } catch (err) {
@@ -221,7 +214,7 @@ export async function getFastestPathAction(payload) {
 
 export async function getTeamworkGraphAction(payload) {
   try {
-    const { release, demo, truncated } = await loadRelease(payload ?? {});
+    const { release, demo, truncated } = await loadRelease(payload ?? {}, { allowAppFallback: true });
     const graph = toTeamworkGraph(release);
     return {
       demo,

@@ -13,10 +13,10 @@
  * Pure + dependency-free, like readiness.js. Mirrored to forge-app/src/graph.js.
  */
 
-import { blockedByOf, isBlockedStatus, isDone, labelsOf } from "./readiness.js";
+import { blockedByOf, isBlockedStatus, isDone, labelsOf, normalizeIssues } from "./readiness.js";
 
 export function toTeamworkGraph(release) {
-  const issues = Array.isArray(release?.issues) ? release.issues : [];
+  const issues = normalizeIssues(release?.issues);
   const nodes = [];
   const edges = [];
   const people = new Map();
@@ -53,7 +53,7 @@ export function toTeamworkGraph(release) {
     if (assignee) {
       const personKey = assignee.toLowerCase().replace(/\s+/g, " ");
       if (!people.has(personKey)) {
-        people.set(personKey, `person:${personKey.replace(/\s+/g, "-")}`);
+        people.set(personKey, `person:${personKey}`);
         nodes.push({ id: people.get(personKey), type: "person", label: assignee, meta: {} });
       }
       edges.push({ from: people.get(personKey), to: workId, type: "OWNS" });
@@ -82,6 +82,7 @@ export function toTeamworkGraph(release) {
     }
 
     for (const dep of blockedByOf(issue)) {
+      if (dep === issue.key) continue; // self-dependency is a data error, not an edge
       // External dependencies get their own node so no edge dangles.
       if (!byKey.has(dep) && !nodeIds.has(`work:${dep}`)) {
         nodeIds.add(`work:${dep}`);
