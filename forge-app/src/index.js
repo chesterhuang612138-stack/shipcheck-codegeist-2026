@@ -35,8 +35,8 @@ async function searchJql(client, jql, fields = FIELDS) {
       throw new Error(`Jira search failed: ${res.status}`);
     }
     const data = await res.json();
-    issues.push(...(data.issues ?? []).map(toShipCheckIssue));
-    if (data.isLast || !data.nextPageToken) return { issues, truncated: false };
+    issues.push(...(Array.isArray(data?.issues) ? data.issues : []).map(toShipCheckIssue));
+    if (data?.isLast || !data?.nextPageToken) return { issues, truncated: false };
     if (seenTokens.has(data.nextPageToken)) break; // cursor loop: stop, don't duplicate
     seenTokens.add(data.nextPageToken);
     nextPageToken = data.nextPageToken;
@@ -65,13 +65,13 @@ async function fetchIssues(jql, { allowAppFallback = false } = {}) {
 function buildJql(payload) {
   if (payload?.jql) return String(payload.jql);
   const clauses = [];
-  if (payload?.projectKey) {
+  if (String(payload?.projectKey ?? "").trim()) {
     const projectKey = String(payload.projectKey).trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9_]*$/.test(projectKey))
       throw new Error(`Invalid Jira project key: ${payload.projectKey}`);
     clauses.push(`project = ${projectKey}`);
   }
-  if (payload?.version) {
+  if (String(payload?.version ?? "").trim()) {
     const raw = String(payload.version).trim();
     if (/[\u0000-\u001f]/.test(raw)) throw new Error("Invalid fix version name");
     const version = raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -82,7 +82,7 @@ function buildJql(payload) {
 }
 
 async function loadRelease(payload, opts) {
-  if (payload?.useSample || (!payload?.jql && !payload?.projectKey && !payload?.version))
+  if (payload?.useSample || (!payload?.jql && !String(payload?.projectKey ?? "").trim() && !String(payload?.version ?? "").trim()))
     return { release: FALLBACK_RELEASE, demo: true, truncated: false };
   const jql = buildJql(payload);
   if (!jql) throw new Error("getReadiness needs jql, projectKey, or version");
@@ -91,9 +91,13 @@ async function loadRelease(payload, opts) {
   return {
     release: {
       key: payload.version ?? payload.projectKey ?? "JQL",
-      name:
-        payload.version ??
-        (payload.projectKey ? `Project ${payload.projectKey}` : "JQL release"),
+      name: payload.version
+        ? payload.projectKey
+          ? `${payload.projectKey} ${payload.version}`
+          : `Version ${payload.version} (all projects)`
+        : payload.projectKey
+          ? `Project ${payload.projectKey}`
+          : "JQL release",
       issues,
     },
     demo: false,
@@ -117,7 +121,7 @@ resolver.define("getReadiness", async ({ payload }) => {
     return { demo, truncated, issueFocus: focus, ...scoreRelease(release) };
   } catch (err) {
     // Never show a blank panel to a judge: fall back to sample data, flagged.
-    return { demo: true, error: String(err?.message ?? err), ...scoreRelease(FALLBACK_RELEASE) };
+    return { demo: true, truncated: false, issueFocus: null, error: String(err?.message ?? err), ...scoreRelease(FALLBACK_RELEASE) };
   }
 });
 
@@ -150,13 +154,13 @@ function summarise(report, demo, truncated = false) {
   const fp = report.fastestPath;
   const path =
     fp && fp.steps.length
-      ? ` Fastest path to ${fp.target}+: ${fp.steps
+      ? ` Fastest path ${fp.reachesTarget ? `to ${fp.target}+` : `toward ${fp.target} (projected ${fp.projectedScore}, still ${fp.target - fp.projectedScore} short)`}: ${fp.steps
           .map((s) => `${s.fix} (+${s.gain} -> ${s.scoreAfter})`)
           .join("; ")}.`
       : "";
   const deps = report.dependencies;
   const depNote = deps?.cycles?.length
-    ? ` Warning: dependency cycle ${capKeys(deps.cycles[0], 8).replaceAll(", ", " -> ")} — that work can never start until someone breaks the loop.`
+    ? ` Warning: dependency cycle ${[...deps.cycles[0], deps.cycles[0][0]].join(" -> ")} — that work can never start until someone breaks the loop.`
     : deps?.rootBlockers?.length
       ? ` Root blocker: ${deps.rootBlockers[0].key} holds up ${deps.rootBlockers[0].transitiveDependents} issue(s).`
       : "";
@@ -172,7 +176,7 @@ function summarise(report, demo, truncated = false) {
       ? ` Note: only ${report.dataQuality.withEstimatePct}% of open work has an estimate, so treat the score as a floor, not a promise.`
       : "") +
     (truncated
-      ? " Note: scored the 500 most recently updated issues; the release has more."
+      ? ` Note: scored ${report.counts.total} issues; the release has more, so this is a partial score.`
       : "") +
     (report.confidence
       ? ` Confidence ${report.confidence.label} (${report.confidence.confidence}%), plausible range ${report.confidence.bandLow}-${report.confidence.bandHigh}.`
@@ -196,9 +200,9 @@ export async function getReleaseReadinessAction(payload) {
 }
 
 export async function listReleaseBlockersAction(payload) {
-  const { demo, truncated, summary, topBlockers, actions, score, verdict, dependencies } =
+  const { demo, truncated, summary, topBlockers, actions, score, verdict, dependencies, error } =
     await getReleaseReadinessAction(payload);
-  return { demo, truncated, summary, score, verdict, blockers: topBlockers, actions, dependencies };
+  return { demo, truncated, summary, score, verdict, blockers: topBlockers, actions, dependencies, ...(error ? { error } : {}) };
 }
 
 /**
@@ -207,9 +211,9 @@ export async function listReleaseBlockersAction(payload) {
  * gains ("clear the review queue: +10, score 65 -> 75, grade C -> B").
  */
 export async function getFastestPathAction(payload) {
-  const { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies } =
+  const { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies, error } =
     await getReleaseReadinessAction(payload);
-  return { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies };
+  return { demo, truncated, summary, score, grade, verdict, fastestPath, dependencies, ...(error ? { error } : {}) };
 }
 
 export async function getTeamworkGraphAction(payload) {
@@ -236,7 +240,7 @@ export async function getTeamworkGraphAction(payload) {
  * agent can paste into Confluence or a release announcement.
  */
 export async function getReleaseNotesAction(payload) {
-  const { demo, truncated, summary, score, grade, verdict, releaseNotes, confidence } =
+  const { demo, truncated, summary, score, grade, verdict, releaseNotes, confidence, error } =
     await getReleaseReadinessAction(payload);
-  return { demo, truncated, summary, score, grade, verdict, confidence, releaseNotes };
+  return { demo, truncated, summary, score, grade, verdict, confidence, releaseNotes, ...(error ? { error } : {}) };
 }

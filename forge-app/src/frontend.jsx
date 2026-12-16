@@ -178,8 +178,8 @@ const App = () => {
       {report.truncated && (
         <SectionMessage appearance="warning" title="Large release — partial score">
           <Text>
-            Scored the 500 most recently updated issues; this release has more, so treat the
-            score as covering recent work only.
+            Scored {report.counts.total} issues; this release has more, so treat the
+            score as partial.
           </Text>
         </SectionMessage>
       )}
@@ -187,7 +187,7 @@ const App = () => {
       {deps?.cycles?.length > 0 && (
         <SectionMessage appearance="error" title="Dependency cycle — this work can never start">
           <Text>
-            {deps.cycles.map((c) => capKeys(c, 10).replaceAll(", ", " → ")).join(" · ")}. Break the loop: descope or
+            {deps.cycles.map((c) => [...c, c[0]].join(" → ")).join(" · ")}. Break the loop: descope or
             re-sequence one link.
           </Text>
         </SectionMessage>

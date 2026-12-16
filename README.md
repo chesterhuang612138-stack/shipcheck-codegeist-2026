@@ -81,7 +81,7 @@ judges install from the installation link in the Devpost submission.
 | Uses connected context to help teams ship with confidence | Score + actions are computed from live Jira context, not static data |
 | Installation link for judges | Production deploy + developer-console Sharing — see "Deploy to Forge" below |
 | Demo video (< 5 min, public YouTube) | [81 seconds, public](https://youtu.be/xe_RVSXfyCk) — American-accent narration, captions burned in |
-| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (66 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
+| Judging: tech 20% / design 20% / impact 20% / innovation 20% / presentation 20% | Real working engine (76 tests), complete product UX, real problem, novel explainable scoring, scripted end-to-end demo |
 
 ## Screenshots
 
@@ -112,7 +112,7 @@ Grades: **≥90 A — Ship it** · **75–89 B — Almost ready** · **60–74 C
 ## Run it (no Atlassian account needed)
 
 ```bash
-npm test          # 66 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
+npm test          # 76 tests — scoring engine, caps, grades, graph, Forge sync, manifest wiring
 npm run demo      # → http://localhost:4173
 ```
 
@@ -179,7 +179,7 @@ screen — it never pretends sample data is live data.
   installs the same production build. `forge lint` passes.
 - ✅ **Tested here:** scoring engine, fastest-path simulation, dependency
   analysis (root blockers, chains, cycles), manifest wiring and
-  Forge-core sync — 66 tests, CI on GitHub Actions; demo server + APIs
+  Forge-core sync — 76 tests, CI on GitHub Actions; demo server + APIs
   smoke-tested; screenshots rendered from the real demo dashboard.
 - ⚠️ **Best-effort mappings, documented in `forge-app/src/mapping.js`:**
   PR state is read from labels (`pr-open` / `pr-approved` / `pr-changes`
@@ -220,13 +220,13 @@ The engine (`src/readiness.js`) is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, the
 standalone demo and the test suite, so the scores judges see in the
 video are the scores the installed app computes (the video closing
-test count predates the current 66-test suite).
+test count predates the current 76-test suite).
 
 ## Project structure
 
 ```
 ├── src/                  # pure engine: readiness.js, graph.js, sample-data.js
-├── test/                 # node:test suite (66 tests)
+├── test/                 # node:test suite (76 tests)
 ├── demo/                 # zero-dep demo server + dashboard (public/)
 ├── forge-app/            # the real Forge app (manifest, resolvers, UI Kit)
 │   └── src/              # index.js, frontend.jsx, mapping.js, sample.js + mirrored core

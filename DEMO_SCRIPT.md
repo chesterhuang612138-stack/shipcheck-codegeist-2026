@@ -5,7 +5,7 @@
 > captions; link in the Devpost submission). v3 (111 s,
 > https://youtu.be/MIg_r3DRnSM) superseded. The shot list below is the
 > original plan; v4 follows the 9-scene structure noted at the end.
-> Note: v4 closing says 47 tests; suite is now 66 — v5 re-record of the
+> Note: v4 closing says 47 tests; suite is now 76 — v5 re-record of the
 > closing scene is the remaining sync item before the deadline.
 
 ## Shot list
@@ -46,5 +46,5 @@ Devpost 2026-12-15; the gallery leads with a live-Jira capture
 (Helio), burned captions. Synced to v2.8.0: live Jira SHIP 84/B
 confidence high 100%, issue-panel "This issue" scene (SHIP-2 −12,
 worth +12 → 96/A), 47 automated tests in closing (suite since grown
-to 66; closing re-record pending). Uploaded Public and swapped into
+to 76; closing re-record pending). Uploaded Public and swapped into
 Devpost 2026-12-15.

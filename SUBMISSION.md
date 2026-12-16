@@ -88,9 +88,9 @@ paginated JQL search — as the viewing user (app identity only when a
 Rovo/MCP action has no user context; empty results never escalate),
 read-only scopes only. The scoring engine is pure, deterministic and
 dependency-free; the identical file runs in the Forge app, a standalone
-zero-dependency demo, and a 66-test suite, so the scores in the video
+zero-dependency demo, and a 76-test suite, so the scores in the video
 are the scores the installed app computes (its closing test count
-predates the current 66-test suite). No Atlassian account handy?
+predates the current 76-test suite). No Atlassian account handy?
 `npm test` and `npm run demo` in the repo run the same engine.
 
 ### Challenges we ran into
@@ -138,7 +138,7 @@ module wired to five real GET actions), MCP (the same actions exposed
 through `rovo:mcp`), and the Teamwork Graph (the release mapped to
 goal/work/people/decision nodes and edges). The deterministic scoring
 engine, fastest-path simulation and dependency analysis are covered by
-66 automated tests. Deployed to production and installed on a live Jira
+76 automated tests. Deployed to production and installed on a live Jira
 Cloud site; judges install from the installation link.
 
 ## Instructions for judges (paste into Devpost "testing instructions")
@@ -165,7 +165,7 @@ Cloud site; judges install from the installation link.
    are exposed via the app's `rovo:mcp` module; a site admin can enable
    external exposure in Atlassian Administration, then connect an MCP
    client to `https://mcp.atlassian.com/forge/f8dd5786-669a-4a4d-b776-b1e77daa4ddb`.
-6. No Atlassian account handy? `npm test` (66 tests) and `npm run demo`
+6. No Atlassian account handy? `npm test` (76 tests) and `npm run demo`
    in the GitHub repo run the identical engine standalone, including
    the fastest-path simulation and dependency-cycle detection.
 

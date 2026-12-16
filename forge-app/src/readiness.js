@@ -47,30 +47,45 @@ export function isDone(issue) {
   // Jira workflows use custom status names ("Shipped", "Verified", …), so
   // trust the status category when Jira provides it: category "done" is
   // done whatever the status is called.
-  if (String(issue?.statusCategory ?? "").trim().toLowerCase() === "done") return true;
+  const category = String(issue?.statusCategory ?? "").trim().toLowerCase();
+  if (category) return category === "done";
   return DONE_STATUSES.has(String(issue?.status ?? "").trim().toLowerCase());
 }
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 export const labelsOf = (issue) => asArray(issue?.labels).map((l) => String(l).trim().toLowerCase());
 export const blockedByOf = (issue) => [...new Set(asArray(issue?.blockedBy).map(String))];
-const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints) && i.storyPoints > 0;
+const hasEstimate = (i) => typeof i.storyPoints === "number" && Number.isFinite(i.storyPoints) && i.storyPoints >= 0;
 const hasAssignee = (i) => typeof i.assignee === "string" && i.assignee.trim().length > 0;
 const prStatusOf = (i) => String(i?.prStatus ?? "").trim().toLowerCase();
 
 /** Drop duplicate keys (pagination can repeat an issue updated mid-fetch)
  * and non-object rows, so one issue can never be scored twice. */
 export function normalizeIssues(issues) {
-  const seen = new Set();
-  const out = [];
+  const byKey = new Map();
   for (const i of asArray(issues)) {
-    if (!i || typeof i !== "object" || !i.key || seen.has(i.key)) continue;
-    seen.add(i.key);
-    out.push(i);
+    if (!i || typeof i !== "object" || !i.key) continue;
+    const clean = { ...i, blockedBy: blockedByOf(i).filter((k) => k !== i.key) };
+    const prev = byKey.get(i.key);
+    if (!prev) { byKey.set(i.key, clean); continue; }
+    // Pagination can repeat an issue updated mid-fetch: keep the newest.
+    const t = new Date(i.updatedAt).getTime();
+    const pt = new Date(prev.updatedAt).getTime();
+    if (!Number.isNaN(t) && (Number.isNaN(pt) || t >= pt)) byKey.set(i.key, clean);
   }
-  return out;
+  return [...byKey.values()];
 }
 const normalizeRelease = (release) => ({ ...release, issues: normalizeIssues(release?.issues) });
+
+export function isValidDate(v) {
+  if (!v) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v).trim());
+  if (m) {
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3];
+  }
+  return !Number.isNaN(new Date(v).getTime());
+}
 
 function daysSince(iso, now) {
   if (!iso) return 0;
@@ -80,8 +95,11 @@ function daysSince(iso, now) {
 }
 
 export function isBlockedStatus(status) {
-  // Word-boundary match: "Blocked" counts, "Unblocked" must not.
-  return /\bblocked\b/.test(String(status ?? "").toLowerCase());
+  // Word-boundary match: "Blocked" counts; "Unblocked", "Not Blocked"
+  // and "No longer blocked" must not.
+  const t = String(status ?? "").toLowerCase();
+  if (/\b(not|no longer|never)\s+blocked\b/.test(t)) return false;
+  return /\bblocked\b/.test(t);
 }
 
 function isBlocked(issue, byKey = null) {
@@ -99,11 +117,14 @@ function isBlocked(issue, byKey = null) {
 function isInReview(issue) {
   // "In Review" / "Code Review" / "Reviewing" count; "Reviewed" does not.
   const status = String(issue?.status ?? "").toLowerCase();
+  if (/\breview\s+(completed|complete|done|finished)\b/.test(status)) return prStatusOf(issue) === "changes";
+  if (/\b(completed|complete|done|finished)\s+review\b/.test(status)) return prStatusOf(issue) === "changes";
   return /\breview(ing)?\b/.test(status) || prStatusOf(issue) === "changes";
 }
 
 /** Return the list of {issue, reason} hits for one rule. */
 export function ruleHits(ruleId, issues, now = new Date()) {
+  issues = normalizeIssues(issues);
   const open = issues.filter((i) => !isDone(i));
   const done = issues.filter((i) => isDone(i));
   const byKey = new Map(issues.map((i) => [i.key, i]));
@@ -245,7 +266,10 @@ function scoreCore(release, now = new Date()) {
         ? Math.round((open.filter(hasEstimate).length / open.length) * 100)
         : 100,
       withDueDatePct: open.length
-        ? Math.round((open.filter((i) => i.dueDate).length / open.length) * 100)
+        ? Math.round((open.filter((i) => isValidDate(i.dueDate)).length / open.length) * 100)
+        : 100,
+      withUpdatedPct: open.length
+        ? Math.round((open.filter((i) => isValidDate(i.updatedAt)).length / open.length) * 100)
         : 100,
       doneWithDocsPct: done.length
         ? Math.round((done.filter((i) => i.hasDocs === true).length / done.length) * 100)
@@ -323,67 +347,96 @@ export function analyzeDependencies(issues) {
     }))
     .sort((a, b) => b.transitiveDependents - a.transitiveDependents);
 
-  // Cycles via DFS colouring.
-  const cycles = [];
-  const state = new Map(); // 1 = in stack, 2 = finished
-  const stack = [];
-  const visit = (key) => {
-    state.set(key, 1);
-    stack.push(key);
-    for (const b of blockersOf.get(key) ?? []) {
-      if (state.get(b) === 1) {
-        const cycle = stack.slice(stack.indexOf(b));
-        if (!cycles.some((c) => c.length === cycle.length && c.every((k) => cycle.includes(k))))
-          cycles.push(cycle);
-      } else if (!state.has(b)) visit(b);
+  // Strongly connected components (Tarjan) over dependent -> blocker
+  // edges. Condensing each SCC to one node turns the graph into a DAG,
+  // which makes cycles, longest chain and unblock order all exact —
+  // a memoised DFS on the raw graph caches chains computed under an
+  // ancestor constraint and reuses them unconstrained, and plain DFS
+  // colouring misses the second cycle through a shared node.
+  const involved = new Set([...blockersOf.keys(), ...dependentsOf.keys()]);
+  const indexOf = new Map(), lowOf = new Map(), onStack = new Set(), tarjanStack = [];
+  const sccs = [];
+  let counter = 0;
+  const strongConnect = (v) => {
+    indexOf.set(v, counter); lowOf.set(v, counter); counter += 1;
+    tarjanStack.push(v); onStack.add(v);
+    for (const w of blockersOf.get(v) ?? []) {
+      if (!indexOf.has(w)) { strongConnect(w); lowOf.set(v, Math.min(lowOf.get(v), lowOf.get(w))); }
+      else if (onStack.has(w)) lowOf.set(v, Math.min(lowOf.get(v), indexOf.get(w)));
     }
-    stack.pop();
-    state.set(key, 2);
+    if (lowOf.get(v) === indexOf.get(v)) {
+      const comp = [];
+      let w;
+      do { w = tarjanStack.pop(); onStack.delete(w); comp.push(w); } while (w !== v);
+      sccs.push(comp.sort());
+    }
   };
-  for (const key of blockersOf.keys()) if (!state.has(key)) visit(key);
+  for (const v of involved) if (!indexOf.has(v)) strongConnect(v);
+  const compOf = new Map();
+  sccs.forEach((comp, ci) => comp.forEach((k) => compOf.set(k, ci)));
+  // A cycle is an SCC with more than one member (self-links are stripped
+  // in normalizeIssues). Every member is stuck until the loop breaks.
+  const cycles = sccs.filter((c) => c.length > 1);
+  // Component DAG: comp -> blocker comps.
+  const compBlockers = sccs.map(() => new Set());
+  for (const [key, blockers] of blockersOf)
+    for (const b of blockers)
+      if (compOf.get(b) !== compOf.get(key)) compBlockers[compOf.get(key)].add(compOf.get(b));
 
-  // Longest blocking chain (dependent -> ... -> root), cycle-safe.
-  // Memoised DFS: without the memo a diamond-shaped graph re-walks
-  // exponentially many paths (500 fetched issues would hang the panel).
-  // Nodes on the current stack are skipped, so cycles terminate; a
-  // self-block yields chain [key], not [key, key].
-  const memo = new Map();
-  const chainFrom = (key, seen) => {
-    const cached = memo.get(key);
-    // A cached chain is reusable unless it passes through an ancestor
-    // of the current walk (possible only inside a cycle).
-    if (cached && !cached.some((k) => seen.has(k))) return cached;
-    let best = [key];
-    for (const b of blockersOf.get(key) ?? []) {
-      if (b === key || seen.has(b)) continue;
-      const candidate = [key, ...chainFrom(b, new Set([...seen, key]))];
-      if (candidate.length > best.length) best = candidate;
-    }
-    if (!cached) memo.set(key, best);
-    return best;
-  };
+  // Longest blocking chain. Without cycles the component DAG gives an
+  // exact memoised path. With cycles, expanding an SCC in sorted order
+  // would invent adjacencies, so search real simple paths instead
+  // (budget-capped; SCCs in a release graph are small in practice).
   let longestChain = [];
-  for (const key of blockersOf.keys()) {
-    const chain = chainFrom(key, new Set());
-    if (chain.length > longestChain.length) longestChain = chain;
+  if (!cycles.length) {
+    const chainMemo = new Map();
+    const chainFromComp = (ci) => {
+      if (chainMemo.has(ci)) return chainMemo.get(ci);
+      let best = [...sccs[ci]];
+      for (const b of compBlockers[ci]) {
+        const candidate = [...sccs[ci], ...chainFromComp(b)];
+        if (candidate.length > best.length) best = candidate;
+      }
+      chainMemo.set(ci, best);
+      return best;
+    };
+    for (let ci = 0; ci < sccs.length; ci++) {
+      if (!sccs[ci].some((k) => blockersOf.has(k))) continue;
+      const chain = chainFromComp(ci);
+      if (chain.length > longestChain.length) longestChain = chain;
+    }
+  } else {
+    let budget = 200_000;
+    const walk = (key, path, seen) => {
+      if (path.length > longestChain.length) longestChain = [...path];
+      if (budget-- <= 0) return;
+      for (const b of blockersOf.get(key) ?? []) {
+        if (seen.has(b)) continue;
+        seen.add(b); path.push(b);
+        walk(b, path, seen);
+        path.pop(); seen.delete(b);
+      }
+    };
+    for (const key of blockersOf.keys()) walk(key, [key], new Set([key]));
   }
 
-  // Unblock order: Kahn topological sort, blockers first. Issues stuck
-  // in a cycle are appended at the end (they need a decision, not order).
-  const involved = new Set([...blockersOf.keys(), ...dependentsOf.keys()]);
-  const indegree = new Map([...involved].map((k) => [k, (blockersOf.get(k) ?? []).length]));
-  const queue = [...involved].filter((k) => indegree.get(k) === 0).sort();
+  // Unblock order: Kahn over the component DAG, blockers first. Cycle
+  // members stay together, after their external blockers and before
+  // everything downstream of the cycle.
+  const compDependents = sccs.map(() => new Set());
+  compBlockers.forEach((blockers, ci) => blockers.forEach((b) => compDependents[b].add(ci)));
+  const indegree = compBlockers.map((b) => b.size);
+  const queue = sccs.map((_, ci) => ci).filter((ci) => indegree[ci] === 0)
+    .sort((a, b) => sccs[a][0].localeCompare(sccs[b][0]));
   const unblockOrder = [];
   while (queue.length) {
-    const k = queue.shift();
-    unblockOrder.push(k);
-    for (const dep of dependentsOf.get(k) ?? []) {
-      indegree.set(dep, indegree.get(dep) - 1);
-      if (indegree.get(dep) === 0) queue.push(dep);
+    const ci = queue.shift();
+    unblockOrder.push(...sccs[ci]);
+    for (const dep of compDependents[ci]) {
+      indegree[dep] -= 1;
+      if (indegree[dep] === 0) queue.push(dep);
     }
   }
-  const ordered = new Set(unblockOrder);
-  for (const k of involved) if (!ordered.has(k)) unblockOrder.push(k);
 
   return {
     rootBlockers,
@@ -394,10 +447,18 @@ export function analyzeDependencies(issues) {
 }
 
 /** What "fixing" a rule means, applied to a copy of the issue. */
+const stripStatusWord = (status, re) => {
+  const cleaned = String(status ?? "").replace(re, " ").replace(/[-–—/]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned || "In Progress";
+};
+
 const FIXES = {
-  blocked: (i) => ({ ...i, status: "In Progress", labels: asArray(i.labels).filter((l) => String(l).trim().toLowerCase() !== "blocked"), blockedBy: [] }),
+  // Strip only the blocked marker: a "Blocked - In Review" issue that
+  // gets unblocked is still in review, and vice versa. Overwriting the
+  // whole status would let one fix silently clear another rule.
+  blocked: (i) => ({ ...i, status: stripStatusWord(i.status, /\bblocked\b/gi), labels: asArray(i.labels).filter((l) => String(l).trim().toLowerCase() !== "blocked"), blockedBy: [] }),
   overdue: (i, now) => ({ ...i, dueDate: new Date(now.getTime() + 7 * 86_400_000).toISOString() }),
-  review: (i) => ({ ...i, status: "In Progress", prStatus: prStatusOf(i) === "changes" ? "approved" : i.prStatus }),
+  review: (i) => ({ ...i, status: stripStatusWord(i.status, /\b(in\s+)?(code\s+)?review(ing)?\b/gi), prStatus: prStatusOf(i) === "changes" ? "approved" : i.prStatus }),
   highPriority: (i) => ({ ...i, status: "Done", statusCategory: "done" }),
   unassigned: (i) => ({ ...i, assignee: "(assigned)" }),
   stale: (i, now) => ({ ...i, updatedAt: now.toISOString() }),
@@ -486,7 +547,8 @@ export function fastestPath(release, now = new Date(), target = 90) {
 export function scoreConfidence(report) {
   const dq = report?.dataQuality ?? { withEstimatePct: 100, withDueDatePct: 100, doneWithDocsPct: 100 };
   const completeness = Math.round(
-    dq.withEstimatePct * 0.45 + dq.withDueDatePct * 0.35 + dq.doneWithDocsPct * 0.2,
+    dq.withEstimatePct * 0.35 + dq.withDueDatePct * 0.3 +
+    dq.doneWithDocsPct * 0.15 + (dq.withUpdatedPct ?? 100) * 0.2,
   );
   const total = report?.counts?.total ?? 0;
   // Tiny releases are noisier evidence than large ones.
@@ -523,15 +585,16 @@ export function ownerLoad(issues, now = new Date()) {
   const rows = new Map();
   for (const i of list) {
     if (isDone(i)) continue;
-    const name = hasAssignee(i) ? i.assignee.trim() : "(unassigned)";
-    const row = rows.get(name) ?? { assignee: name, open: 0, highPriority: 0, blocked: 0, overdue: 0, points: 0, keys: [] };
+    const name = hasAssignee(i) ? i.assignee.trim().replace(/\s+/g, " ") : "(unassigned)";
+    const identity = i.assigneeId ? `id:${i.assigneeId}` : name.toLowerCase();
+    const row = rows.get(identity) ?? { assignee: name, open: 0, highPriority: 0, blocked: 0, overdue: 0, points: 0, keys: [] };
     row.open += 1;
     if (["highest", "high"].includes(String(i.priority ?? "").trim().toLowerCase())) row.highPriority += 1;
     if (blockedKeys.has(i.key)) row.blocked += 1;
     if (overdueKeys.has(i.key)) row.overdue += 1;
     if (hasEstimate(i)) row.points += i.storyPoints;
     row.keys.push(i.key);
-    rows.set(name, row);
+    rows.set(identity, row);
   }
   const owners = [...rows.values()].sort(
     (a, b) => b.blocked - a.blocked || b.highPriority - a.highPriority || b.open - a.open,
@@ -593,7 +656,17 @@ export function issueFocus(release, issueKey, now = new Date()) {
     status: issue.status ?? null,
     done: isDone(issue),
     deductions,
-    pointsAtStake: deductions.reduce((sum, d) => sum + d.points, 0),
+    // Marginal value: re-score with this issue's fixes applied, so rule
+    // caps count — fixing one of three capped blocked issues is worth 0
+    // until the cap clears, and the panel must say so.
+    pointsAtStake: (() => {
+      if (!deductions.length) return 0;
+      const before = scoreCore({ issues }, now).score;
+      let fixed = { ...issue };
+      for (const d of deductions) fixed = FIXES[d.rule](fixed, now);
+      const after = scoreCore({ issues: issues.map((i) => (i.key === issueKey ? fixed : i)) }, now).score;
+      return Math.max(0, after - before);
+    })(),
     blockedBy: blockedByOf(issue).map((k) => ({
       key: k,
       summary: byKey.get(k)?.summary ?? null,
@@ -617,7 +690,7 @@ export function releaseNotes(release, report) {
   const done = issues.filter(isDone);
   const blockedKeys = new Set(report?.topBlockers ?? []);
   const known = issues.filter((i) => !isDone(i) && blockedKeys.has(i.key));
-  const clean = (v) => String(v ?? "").replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
+  const clean = (v) => String(v ?? "").replace(/\s+/g, " ").replace(/^#+\s*/, "").replace(/([\[\]])/g, "\\$1").trim();
   const line = (i) => `- **${clean(i.key)}** ${clean(i.summary)}`.trimEnd();
   const cap = (arr, n = 20) =>
     arr.length > n ? [...arr.slice(0, n), `- …and ${arr.length - n} more`] : arr;
@@ -636,7 +709,7 @@ export function releaseNotes(release, report) {
     "",
     "## Before shipping",
     ...((report?.actions ?? []).length
-      ? report.actions.slice(0, 5).map((a) => `- ${a.action} (${a.keys.join(", ")})`)
+      ? report.actions.slice(0, 5).map((a) => `- ${a.action} (${a.keys.slice(0, 8).join(", ")}${a.keys.length > 8 ? ` +${a.keys.length - 8} more` : ""})`)
       : ["- Nothing blocking — clear to ship."]),
     "",
     "_Generated by ShipCheck from live Jira data. Every point explained._",

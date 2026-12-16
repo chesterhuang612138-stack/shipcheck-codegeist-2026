@@ -49,9 +49,9 @@ export function toTeamworkGraph(release) {
     });
     edges.push({ from: workId, to: `goal:${release?.key ?? "release"}`, type: "PART_OF" });
 
-    const assignee = typeof issue.assignee === "string" ? issue.assignee.trim() : "";
+    const assignee = typeof issue.assignee === "string" ? issue.assignee.trim().replace(/\s+/g, " ") : "";
     if (assignee) {
-      const personKey = assignee.toLowerCase().replace(/\s+/g, " ");
+      const personKey = issue.assigneeId ? `id:${issue.assigneeId}` : assignee.toLowerCase();
       if (!people.has(personKey)) {
         people.set(personKey, `person:${personKey}`);
         nodes.push({ id: people.get(personKey), type: "person", label: assignee, meta: {} });

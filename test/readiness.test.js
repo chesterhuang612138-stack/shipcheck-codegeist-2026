@@ -275,20 +275,20 @@ test("whitespace priority/assignee and NaN estimate do not slip through", () => 
   assert.equal(r.dataQuality.withEstimatePct, 0);
 });
 
-test("duplicate/self blocker links are deduped; self-loop chain is [key]", () => {
+test("self blocker links are stripped as data errors", () => {
   const r = scoreRelease({ key: "X", name: "x", issues: [
     issue({ key: "T-1", blockedBy: ["T-1", "T-1"] }),
   ] }, NOW);
-  assert.deepEqual(r.dependencies.longestChain.chain, ["T-1"]);
-  assert.equal(r.dependencies.rootBlockers[0].directDependents, 1);
-  assert.deepEqual(r.dependencies.cycles, [["T-1"]]);
+  assert.equal(r.counts.blocked, 0);
+  assert.deepEqual(r.dependencies.cycles, []);
+  assert.deepEqual(r.dependencies.rootBlockers, []);
 });
 
 test("graph: 'blocked' label makes a decision node; same person merges", () => {
   const g = toTeamworkGraph({ key: "X", name: "x", issues: [
     issue({ key: "T-1", labels: ["blocked"], assignee: "Mina Park" }),
     issue({ key: "T-2", assignee: "mina  park" }),
-    issue({ key: "T-1", assignee: "Mina Park" }),
+    issue({ key: "T-1", assignee: "Mina Park", updatedAt: "2026-12-05T10:00:00-05:00" }),
   ] });
   assert.equal(g.counts.decision, 1);
   assert.equal(g.counts.person, 1);
@@ -449,13 +449,13 @@ test("duplicate issue keys are scored once, junk rows dropped", () => {
   assert.equal(r.breakdown.find((b) => b.id === "blocked").penalty, 12);
 });
 
-test("zero/negative estimates count as no estimate; owner points stay sane", () => {
+test("negative estimates count as no estimate; zero is a real estimate", () => {
   const r = scoreRelease({ key: "X", name: "x", issues: [
     issue({ key: "T-1", storyPoints: -5 }),
     issue({ key: "T-2", storyPoints: 0 }),
     issue({ key: "T-3", storyPoints: 2.25 }),
   ] }, NOW);
-  assert.equal(r.breakdown.find((b) => b.id === "noEstimate").count, 2);
+  assert.equal(r.breakdown.find((b) => b.id === "noEstimate").count, 1);
   assert.equal(r.ownerLoad.bottleneck.points, 2.3);
   const mapped = toShipCheckIssue({ key: "A-1", fields: { summary: "a", customfield_10016: -3 } });
   assert.equal(mapped.storyPoints, null);
@@ -469,7 +469,7 @@ test("issue focus names this issue's deductions, blockers and dependents", () =>
   ] };
   const f = issueFocus(release, "T-1", NOW);
   assert.deepEqual(f.deductions.map((d) => d.rule), ["blocked", "highPriority"]);
-  assert.equal(f.pointsAtStake, 16);
+  assert.equal(f.pointsAtStake, 28); // 12+4 own rules + 12 knock-on: finishing T-1 unblocks T-3
   assert.equal(f.blockedBy[0].key, "T-2");
   assert.deepEqual(f.blocks, ["T-3"]);
   assert.equal(issueFocus(release, "NOPE-1", NOW), null);
@@ -644,4 +644,88 @@ test("fetch never escalates from empty asUser result to asApp", () => {
   // Resolver (panel) must not pass the fallback flag.
   const resolverBlock = idx.slice(idx.indexOf('resolver.define("getReadiness"'), idx.indexOf('resolver.define("getTeamworkGraph"'));
   assert.ok(!resolverBlock.includes("allowAppFallback: true"));
+});
+
+test("audit: malformed issuelink does not kill mapping", () => {
+  const m = toShipCheckIssue({ key: "A-1", fields: { summary: "a", issuelinks: [null, { inwardIssue: { key: "A-2" }, type: { inward: "is blocked by" } }] } });
+  assert.deepEqual(m.blockedBy, ["A-2"]);
+  assert.equal(toShipCheckIssue(null).key, undefined);
+});
+
+test("audit: clearing review does not clear blocked (no status crosstalk)", () => {
+  const rel = { key: "X", name: "x", issues: [issue({ key: "T-1", status: "Blocked", prStatus: "changes" })] };
+  const sim = simulateFixes(rel, ["review"], NOW);
+  assert.equal(sim.steps[0].gain, 5);
+  assert.equal(sim.projectedScore, 88);
+});
+
+test("audit: negated/completed statuses are not blocked/in-review", () => {
+  for (const status of ["Not Blocked", "No longer blocked"]) {
+    assert.equal(scoreRelease({ key: "X", name: "x", issues: [issue({ status })] }, NOW).counts.blocked, 0, status);
+  }
+  const r = scoreRelease({ key: "X", name: "x", issues: [issue({ status: "Review Completed" })] }, NOW);
+  assert.equal(r.breakdown.find((b) => b.id === "review").count, 0);
+});
+
+test("audit: dependency SCC chain/cycles/unblock order are exact", () => {
+  const mk = (key, blockedBy = []) => issue({ key, blockedBy });
+  const d1 = analyzeDependencies([mk("A", ["C", "E"]), mk("B", ["E"]), mk("C", ["D", "E"]), mk("D", ["C"]), mk("E", ["A"])]);
+  assert.equal(d1.longestChain.length, 5);
+  assert.deepEqual(d1.longestChain.chain, ["B", "E", "A", "C", "D"]);
+  const d2 = analyzeDependencies([mk("D", ["A"]), mk("A", ["B"]), mk("B", ["A"])]);
+  assert.deepEqual(d2.unblockOrder, ["A", "B", "D"]);
+  assert.deepEqual(d2.cycles, [["A", "B"]]);
+});
+
+test("audit: pointsAtStake is cap-aware marginal value", () => {
+  const rel = { key: "X", name: "x", issues: [
+    issue({ key: "A-1", blockedBy: ["X-1"] }),
+    issue({ key: "A-2", blockedBy: ["X-1"] }),
+    issue({ key: "A-3", blockedBy: ["X-1"] }),
+  ] };
+  assert.equal(issueFocus(rel, "A-1", NOW).pointsAtStake, 0);
+});
+
+test("audit: junk dates/updatedAt lower confidence, not complete data", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", updatedAt: null, dueDate: "garbage" }),
+    issue({ key: "T-2", updatedAt: "junk", dueDate: "2026-99-99" }),
+    issue({ key: "T-3", updatedAt: null, dueDate: "x" }),
+  ] }, NOW);
+  assert.equal(r.dataQuality.withDueDatePct, 0);
+  assert.equal(r.dataQuality.withUpdatedPct, 0);
+  assert.ok(r.confidence.confidence < 85);
+});
+
+test("audit: owner identity merges case/spacing, splits same-name ids", () => {
+  const load = ownerLoad([
+    issue({ key: "T-1", assignee: "Alice Smith" }),
+    issue({ key: "T-2", assignee: "alice  smith" }),
+    issue({ key: "T-3", assignee: "Alice Smith", assigneeId: "u2" }),
+  ], NOW);
+  assert.equal(load.owners.length, 2);
+});
+
+test("audit: mapping blockedBy rejects negated/custom link types", () => {
+  const neg = toShipCheckIssue({ key: "A-1", fields: { issuelinks: [{ inwardIssue: { key: "A-2" }, type: { name: "Dependency", inward: "is not blocked by" } }] } });
+  assert.deepEqual(neg.blockedBy, []);
+  const custom = toShipCheckIssue({ key: "A-1", fields: { issuelinks: [{ inwardIssue: { key: "A-2" }, type: { name: "Blocks", inward: "depends on" } }] } });
+  assert.deepEqual(custom.blockedBy, []);
+});
+
+test("audit: ruleHits is null-safe and dedupes; newest duplicate wins", () => {
+  assert.deepEqual(ruleHits("blocked", null, NOW), []);
+  assert.equal(ruleHits("blocked", [issue({ status: "Blocked" }), issue({ status: "Blocked" })], NOW).length, 1);
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ key: "T-1", status: "In Progress", updatedAt: "2026-12-05T10:00:00-05:00" }),
+    issue({ key: "T-1", status: "Done", updatedAt: "2026-12-06T10:00:00-05:00" }),
+  ] }, NOW);
+  assert.equal(r.counts.done, 1);
+});
+
+test("audit: statusCategory overrides Done name when reopened", () => {
+  const r = scoreRelease({ key: "X", name: "x", issues: [
+    issue({ status: "Done", statusCategory: "indeterminate" }),
+  ] }, NOW);
+  assert.equal(r.counts.open, 1);
 });
